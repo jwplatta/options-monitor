@@ -46,6 +46,17 @@ def test_store_persists_and_invalidates_source(tmp_path: Path) -> None:
         assert store.get("SPY", 30, 60, [source], namespace) is None
 
 
+def test_explicit_invalidation_removes_only_selected_parameters(tmp_path: Path) -> None:
+    source = OptionSource(date(2026, 10, 15), "s3://lake/SPY.parquet", "rev1", 5)
+    namespace = ("http://minio", "lake")
+    with FixedStrikeBucketStore(tmp_path / "fixed.sqlite3") as store:
+        store.put("SPY", 30, 60, [source], namespace, _stats(), 5)
+        store.put("SPY", 30, 30, [source], namespace, _stats(), 5)
+        store.delete("SPY", 30, 60)
+        assert store.get("SPY", 30, 60, [source], namespace) is None
+        assert store.get("SPY", 30, 30, [source], namespace) is not None
+
+
 def test_cache_path_uses_monitor_cache_root(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

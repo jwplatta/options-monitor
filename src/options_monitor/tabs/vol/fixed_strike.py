@@ -26,7 +26,7 @@ def _format_strike(strike: float) -> str:
     return f"{strike:g}"
 
 
-@st.cache_data(ttl=300, max_entries=10)
+@st.cache_data(ttl=3600, max_entries=10)
 def _load_bucket_stats(symbol: str, lookback_days: int, interval_minutes: int) -> pd.DataFrame:
     """Reuse source-validated historical bucket statistics when available."""
     today = date.today()
@@ -87,6 +87,7 @@ def render_fixed_strike_tab() -> None:
         fsv_interval = int(st.selectbox("Interval (min)", [30, 60], index=1, key="fsv_interval"))
     with c5:
         fsv_include_0dte = st.toggle("Include 0DTE", value=False, key="fsv_include_0dte")
+        refresh_stats = st.button("Refresh historical stats", key="fsv_refresh_stats")
 
     snapshot_paths = find_latest_snapshots(
         symbol,
@@ -122,6 +123,10 @@ def render_fixed_strike_tab() -> None:
 
     zscore_matrix: pd.DataFrame | None = None
     with st.spinner("Loading historical data for z-scores…"):
+        if refresh_stats:
+            with FixedStrikeBucketStore() as store:
+                store.delete(symbol, fsv_lookback, fsv_interval)
+            _load_bucket_stats.clear(symbol, fsv_lookback, fsv_interval)
         bucket_stats = _load_bucket_stats(symbol, fsv_lookback, fsv_interval)
     if not bucket_stats.empty:
         zscore_matrix = compute_zscore_matrix(

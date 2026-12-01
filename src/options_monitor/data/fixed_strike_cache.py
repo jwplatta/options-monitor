@@ -52,6 +52,15 @@ class FixedStrikeBucketStore:
     def __exit__(self, *_args: object) -> None:
         self._conn.close()
 
+    def delete(self, symbol: str, lookback_days: int, interval_minutes: int) -> None:
+        """Invalidate one parameter set before an explicit refresh."""
+        with self._conn:
+            self._conn.execute(
+                "DELETE FROM bucket_stats "
+                "WHERE symbol=? AND lookback_days=? AND interval_minutes=?",
+                (symbol, lookback_days, interval_minutes),
+            )
+
     def get(
         self,
         symbol: str,
