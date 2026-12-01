@@ -123,3 +123,25 @@ def test_fractional_strikes_keep_distinct_table_labels(monkeypatch: pytest.Monke
 
     assert fixed_strike._format_strike(47.5) == "47.5"
     assert fixed_strike._format_strike(48.0) == "48"
+
+
+@pytest.mark.parametrize(
+    "spacing,expected",
+    [
+        (None, ["700", "701", "705", "710", "725", "750"]),
+        (5, ["700", "705", "710", "725", "750"]),
+        (10, ["700", "710", "750"]),
+        (25, ["700", "725", "750"]),
+    ],
+)
+def test_strike_spacing_filters_display(monkeypatch, spacing, expected):
+    iv = pd.DataFrame(
+        [[1.0] * 6], index=[date(2026, 10, 23)], columns=[700, 701, 705, 710, 725, 750]
+    )
+    displayed = []
+    monkeypatch.setattr(
+        fixed_strike.st, "dataframe", lambda styled, **_: displayed.append(styled.data)
+    )
+    monkeypatch.setattr(fixed_strike.st, "markdown", lambda *_args, **_kwargs: None)
+    fixed_strike._render_fsv_table(iv, spot=725, otm_pct=10, strike_spacing=spacing)
+    assert displayed[0].columns.tolist() == expected

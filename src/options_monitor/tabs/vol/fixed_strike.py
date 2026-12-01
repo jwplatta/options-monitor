@@ -82,6 +82,7 @@ def render_fixed_strike_tab() -> None:
                 "Strike Range (±% OTM)", [2, 5, 10, 15, 20, 25], index=1, key="fsv_otm_pct"
             )
         )
+        strike_spacing = st.selectbox("Strike spacing", ["All", "5", "10", "25"])
     with c4:
         fsv_lookback = int(
             st.selectbox("Lookback (days)", [10, 20, 30, 60, 90], index=2, key="fsv_lookback")
@@ -142,6 +143,7 @@ def render_fixed_strike_tab() -> None:
         iv_matrix,
         spot=spot,
         otm_pct=fsv_otm_pct,
+        strike_spacing=None if strike_spacing == "All" else int(strike_spacing),
         zscore_matrix=zscore_matrix,
         zscore_sample_days=int(bucket_stats.attrs.get("sample_days", 0)),
     )
@@ -153,6 +155,7 @@ def _render_fsv_table(
     otm_pct: float,
     zscore_matrix: pd.DataFrame | None = None,
     zscore_sample_days: int = 0,
+    strike_spacing: int | None = None,
 ) -> None:
     """Render the fixed-strike IV matrix as a scrollable styled dataframe."""
     strikes = np.array(iv_matrix.columns.tolist(), dtype=float)
@@ -160,10 +163,14 @@ def _render_fsv_table(
     lo = spot * (1 - otm_pct / 100)
     hi = spot * (1 + otm_pct / 100)
     mask = (strikes >= lo) & (strikes <= hi)
+    if strike_spacing is not None:
+        mask &= np.isclose(
+            strikes / strike_spacing, np.round(strikes / strike_spacing), rtol=0, atol=1e-9
+        )
     iv_filtered = iv_matrix.loc[:, mask]
 
     if iv_filtered.empty:
-        st.warning("No strikes in the selected OTM range.")
+        st.warning("No strikes match the selected range and spacing.")
         return
 
     z_aligned: pd.DataFrame | None = None
