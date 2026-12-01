@@ -35,6 +35,9 @@ option_roots:
 - option_root: ANSS
   underlying: ANSS
   asset_class: equity
+- option_root: ANT
+  underlying: ANT
+  asset_class: equity
 - option_root: ARKK
   underlying: ARKK
   asset_class: etf
