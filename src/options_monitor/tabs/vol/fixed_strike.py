@@ -78,7 +78,9 @@ def render_fixed_strike_tab() -> None:
         ).upper()
     with c3:
         fsv_otm_pct = float(
-            st.selectbox("Strike Range (±% OTM)", [2, 5, 10, 15], index=1, key="fsv_otm_pct")
+            st.selectbox(
+                "Strike Range (±% OTM)", [2, 5, 10, 15, 20, 25], index=1, key="fsv_otm_pct"
+            )
         )
     with c4:
         fsv_lookback = int(
