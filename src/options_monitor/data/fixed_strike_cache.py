@@ -6,21 +6,18 @@ import json
 from pathlib import Path
 
 import pandas as pd
+from tractatus.reader import OptionSource
 
 from options_monitor.data.sqlite_cache import connect_cache
 
 _CALC_VERSION = 1
 
 
-def _source_stamps(paths: list[Path]) -> list[tuple[str, int, int]] | None:
-    stamps: list[tuple[str, int, int]] = []
-    for path in sorted(paths):
-        try:
-            stat = path.stat()
-        except OSError:
-            return None
-        stamps.append((str(path), stat.st_size, stat.st_mtime_ns))
-    return stamps
+def _source_stamps(sources: list[OptionSource], namespace: tuple[str, str]) -> list[list[str]]:
+    """Identify remote objects and their revisions within their storage namespace."""
+    return [
+        [*namespace, source.uri, source.revision] for source in sorted(sources, key=lambda s: s.uri)
+    ]
 
 
 def _serialize_stats(stats: pd.DataFrame) -> str:
@@ -55,16 +52,24 @@ class FixedStrikeBucketStore:
     def __exit__(self, *_args: object) -> None:
         self._conn.close()
 
+    def delete(self, symbol: str, lookback_days: int, interval_minutes: int) -> None:
+        """Invalidate one parameter set before an explicit refresh."""
+        with self._conn:
+            self._conn.execute(
+                "DELETE FROM bucket_stats "
+                "WHERE symbol=? AND lookback_days=? AND interval_minutes=?",
+                (symbol, lookback_days, interval_minutes),
+            )
+
     def get(
         self,
         symbol: str,
         lookback_days: int,
         interval_minutes: int,
-        source_paths: list[Path],
+        sources: list[OptionSource],
+        namespace: tuple[str, str],
     ) -> tuple[pd.DataFrame, int] | None:
-        stamps = _source_stamps(source_paths)
-        if stamps is None:
-            return None
+        stamps = _source_stamps(sources, namespace)
         row = self._conn.execute(
             """SELECT calc_version, source_stamps_json, stats_json, sample_days FROM bucket_stats
                WHERE symbol=? AND lookback_days=? AND interval_minutes=?""",
@@ -72,7 +77,7 @@ class FixedStrikeBucketStore:
         ).fetchone()
         if row is None or row[0] != _CALC_VERSION:
             return None
-        if json.loads(row[1]) != [list(stamp) for stamp in stamps]:
+        if json.loads(row[1]) != stamps:
             return None
         return _deserialize_stats(row[2]), int(row[3])
 
@@ -81,13 +86,12 @@ class FixedStrikeBucketStore:
         symbol: str,
         lookback_days: int,
         interval_minutes: int,
-        source_paths: list[Path],
+        sources: list[OptionSource],
+        namespace: tuple[str, str],
         stats: pd.DataFrame,
         sample_days: int,
     ) -> None:
-        stamps = _source_stamps(source_paths)
-        if stamps is None:
-            return
+        stamps = _source_stamps(sources, namespace)
         with self._conn:
             self._conn.execute(
                 """INSERT INTO bucket_stats
