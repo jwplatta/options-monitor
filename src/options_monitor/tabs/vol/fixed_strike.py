@@ -9,11 +9,12 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from tractatus.calc.fixed_strike_vol import build_iv_matrix
-from tractatus.calc.iv_zscore import build_bucket_stats, compute_zscore_matrix
+from tractatus.calc.iv_zscore import compute_zscore_matrix
 
 from options_monitor.data.fixed_strike_cache import FixedStrikeBucketStore
+from options_monitor.data.fixed_strike_query import aggregate_bucket_stats
 from options_monitor.data.intraday_options import find_latest_snapshots
-from options_monitor.data.options import load_historical_sample_window, load_options_snapshot
+from options_monitor.data.options import load_options_snapshot
 from options_monitor.data.reader import get_reader
 from options_monitor.data.symbol_selector import symbol_selector
 
@@ -25,62 +26,38 @@ def _format_strike(strike: float) -> str:
     return f"{strike:g}"
 
 
-@st.cache_data(ttl=300, max_entries=5)
-def _load_historical_frames(
-    symbol: str,
-    lookback_days: int,
-    interval_minutes: int,
-) -> tuple[list[pd.DataFrame], list[datetime]]:
-    """Load interval-downsampled historical chain snapshots for z-score bucket building.
-
-    Queries DuckDB across all parquet files for the lookback window. Returns
-    (frames, sample_datetimes) where each frame is one sampled_at slice and
-    sample_datetimes are the corresponding UTC datetimes.
-    """
-    today = date.today()
-    lookback_start = today - timedelta(days=lookback_days)
-
-    df = load_historical_sample_window(symbol, lookback_start, interval_minutes)
-    if df.empty:
-        return [], []
-
-    df["sampled_at"] = pd.to_datetime(df["sampled_at"], utc=True)
-
-    frames: list[pd.DataFrame] = []
-    sample_datetimes: list[datetime] = []
-    for sampled_at, group in df.groupby("sampled_at", sort=True):
-        frames.append(group.reset_index(drop=True))
-        sample_datetimes.append(pd.Timestamp(str(sampled_at)).to_pydatetime())
-
-    return frames, sample_datetimes
-
-
 @st.cache_data(ttl=300, max_entries=10)
 def _load_bucket_stats(symbol: str, lookback_days: int, interval_minutes: int) -> pd.DataFrame:
     """Reuse source-validated historical bucket statistics when available."""
     today = date.today()
     lookback_start = today - timedelta(days=lookback_days)
-    source_paths = get_reader().ensure_option_parquets(symbol, lookback_start, today)
-    if not source_paths:
+    reader = get_reader()
+    sources = reader.list_option_sources(symbol, lookback_start, today)
+    if not sources:
         empty = pd.DataFrame(columns=["iv_mean", "iv_std", "count"])
         empty.attrs["sample_days"] = 0
         return empty
 
     with FixedStrikeBucketStore() as store:
-        cached = store.get(symbol, lookback_days, interval_minutes, source_paths)
+        cached = store.get(
+            symbol, lookback_days, interval_minutes, sources, reader.source_namespace
+        )
         if cached is not None:
             stats, sample_days = cached
             stats.attrs["sample_days"] = sample_days
             return stats
 
-        frames, sample_datetimes = _load_historical_frames(symbol, lookback_days, interval_minutes)
-        stats = pd.DataFrame(build_bucket_stats(frames, sample_datetimes))
-        stats.attrs["sample_days"] = len({sample_dt.date() for sample_dt in sample_datetimes})
+        with reader.query_connection() as conn:
+            stats, sample_days = aggregate_bucket_stats(
+                conn, [source.uri for source in sources], lookback_start, interval_minutes
+            )
+        stats.attrs["sample_days"] = sample_days
         store.put(
             symbol,
             lookback_days,
             interval_minutes,
-            source_paths,
+            sources,
+            reader.source_namespace,
             stats,
             int(stats.attrs["sample_days"]),
         )

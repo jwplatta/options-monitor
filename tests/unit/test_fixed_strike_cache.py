@@ -1,11 +1,12 @@
 """Persistent source validation for Fixed Strike bucket statistics."""
 
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest
+from tractatus.reader import OptionSource
 
 from options_monitor.data.fixed_strike_cache import FixedStrikeBucketStore
 from options_monitor.data.sqlite_cache import cache_path
@@ -21,27 +22,28 @@ def _stats() -> pd.DataFrame:
 
 
 def test_store_persists_and_invalidates_source(tmp_path: Path) -> None:
-    source = tmp_path / "SPY.parquet"
-    source.write_bytes(b"first")
+    source = OptionSource(date(2026, 10, 15), "s3://lake/SPY.parquet", "rev1", 5)
+    namespace = ("http://minio", "lake")
     db_path = tmp_path / "fixed.sqlite3"
     stats = _stats()
 
     with FixedStrikeBucketStore(db_path) as store:
-        assert store.get("SPY", 30, 60, [source]) is None
-        store.put("SPY", 30, 60, [source], stats, 5)
-        cached = store.get("SPY", 30, 60, [source])
+        assert store.get("SPY", 30, 60, [source], namespace) is None
+        store.put("SPY", 30, 60, [source], namespace, stats, 5)
+        cached = store.get("SPY", 30, 60, [source], namespace)
         assert cached is not None
         pd.testing.assert_frame_equal(cached[0], stats)
         assert cached[1] == 5
-        assert store.get("SPY", 30, 30, [source]) is None
-        assert store.get("QQQ", 30, 60, [source]) is None
+        assert store.get("SPY", 30, 30, [source], namespace) is None
+        assert store.get("QQQ", 30, 60, [source], namespace) is None
 
     with FixedStrikeBucketStore(db_path) as store:
-        cached = store.get("SPY", 30, 60, [source])
+        cached = store.get("SPY", 30, 60, [source], namespace)
         assert cached is not None
         pd.testing.assert_frame_equal(cached[0], stats)
-        source.write_bytes(b"source corrected and longer")
-        assert store.get("SPY", 30, 60, [source]) is None
+        assert store.get("SPY", 30, 60, [source], ("http://other", "lake")) is None
+        source = OptionSource(source.sample_date, source.uri, "rev2", source.size_bytes)
+        assert store.get("SPY", 30, 60, [source], namespace) is None
 
 
 def test_cache_path_uses_monitor_cache_root(
@@ -54,17 +56,18 @@ def test_cache_path_uses_monitor_cache_root(
 def test_bucket_stats_hit_skips_historical_load(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    source = tmp_path / "SPY.parquet"
-    source.write_bytes(b"source")
+    source = OptionSource(date(2026, 10, 15), "s3://lake/SPY.parquet", "rev1", 5)
+    namespace = ("http://minio", "lake")
     reader = MagicMock()
-    reader.ensure_option_parquets.return_value = [source]
+    reader.list_option_sources.return_value = [source]
+    reader.source_namespace = namespace
     monkeypatch.setattr(fixed_strike, "get_reader", lambda: reader)
     monkeypatch.setenv("OPTIONS_MONITOR_CACHE_DIR", str(tmp_path / "monitor"))
     compute = MagicMock(side_effect=AssertionError("cache hit should skip calculation"))
-    monkeypatch.setattr(fixed_strike, "build_bucket_stats", compute)
+    monkeypatch.setattr(fixed_strike, "aggregate_bucket_stats", compute)
 
     with FixedStrikeBucketStore() as store:
-        store.put("SPY", 30, 60, [source], _stats(), 5)
+        store.put("SPY", 30, 60, [source], namespace, _stats(), 5)
     result = fixed_strike._load_bucket_stats.__wrapped__("SPY", 30, 60)
 
     pd.testing.assert_frame_equal(result, _stats())
@@ -75,44 +78,26 @@ def test_bucket_stats_hit_skips_historical_load(
 def test_bucket_stats_miss_calculates_and_persists(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    source = tmp_path / "SPY.parquet"
-    source.write_bytes(b"source")
+    source = OptionSource(date(2026, 10, 15), "s3://lake/SPY.parquet", "rev1", 5)
+    namespace = ("http://minio", "lake")
     reader = MagicMock()
-    reader.ensure_option_parquets.return_value = [source]
+    reader.list_option_sources.return_value = [source]
+    reader.source_namespace = namespace
     monkeypatch.setattr(fixed_strike, "get_reader", lambda: reader)
     monkeypatch.setenv("OPTIONS_MONITOR_CACHE_DIR", str(tmp_path / "monitor"))
-    frames = [pd.DataFrame({"strike": [100]})]
-    sample_times = [pd.Timestamp("2026-10-15T15:00:00Z").to_pydatetime()]
-    monkeypatch.setattr(fixed_strike, "_load_historical_frames", lambda *_: (frames, sample_times))
     calculated = _stats()
-    compute = MagicMock(return_value=calculated)
-    monkeypatch.setattr(fixed_strike, "build_bucket_stats", compute)
+    compute = MagicMock(return_value=(calculated, 1))
+    monkeypatch.setattr(fixed_strike, "aggregate_bucket_stats", compute)
 
     result = fixed_strike._load_bucket_stats.__wrapped__("SPY", 30, 60)
     pd.testing.assert_frame_equal(result, calculated)
-    compute.assert_called_once_with(frames, sample_times)
+    assert compute.call_count == 1
+    assert compute.call_args.args[1] == [source.uri]
 
     with FixedStrikeBucketStore() as store:
-        cached = store.get("SPY", 30, 60, [source])
+        cached = store.get("SPY", 30, 60, [source], namespace)
         assert cached is not None
         pd.testing.assert_frame_equal(cached[0], calculated)
-
-
-def test_historical_frames_use_shared_sample_window_loader(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    frame = pd.DataFrame(
-        {
-            "sampled_at": pd.to_datetime(["2026-10-15T15:00:00Z"], utc=True),
-            "strike": [100],
-        }
-    )
-    loader = MagicMock(return_value=frame)
-    monkeypatch.setattr(fixed_strike, "load_historical_sample_window", loader)
-    frames, times = fixed_strike._load_historical_frames("SPY", 30, 60)
-    assert len(frames) == 1
-    assert times[0].date() == date(2026, 10, 15)
-    loader.assert_called_once_with("SPY", date.today() - timedelta(days=30), 60)
 
 
 def test_fractional_strikes_keep_distinct_table_labels(monkeypatch: pytest.MonkeyPatch) -> None:
