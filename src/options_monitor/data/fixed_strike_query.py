@@ -67,6 +67,8 @@ def aggregate_bucket_stats(
             "WHERE CAST(sampled_at AS TIMESTAMPTZ) >= CAST(? AS TIMESTAMPTZ)",
             [uris, start.isoformat()],
         ).fetchone()
+        if days is None:
+            raise RuntimeError("Sample day count query returned no result")
         return pd.DataFrame(columns=["iv_mean", "iv_std", "count"]), int(days[0])
     sample_days = int(frame.pop("sample_days").iloc[0])
     return frame.set_index(["contract_type", "dte_bucket", "moneyness_bucket"]), sample_days
