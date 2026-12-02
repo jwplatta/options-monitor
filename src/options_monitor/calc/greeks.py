@@ -76,8 +76,11 @@ def compute_exposures(
     r: float = 0.0,
     q: float = 0.0,
     steps: int = 200,
+    charm_hours: int = 1,
 ) -> tuple[pd.DataFrame, int]:
     """Return valid contract scenarios and the count excluded; IV is percentage points."""
+    if charm_hours not in (1, 24):
+        raise ValueError("Charm horizon must be 1 or 24 hours")
     data = frame.copy()
     for name in ("strike", "open_interest", "gamma", "volatility", "multiplier"):
         data[name] = pd.to_numeric(data.get(name, np.nan), errors="coerce")
@@ -118,7 +121,7 @@ def compute_exposures(
             ]
         )
         valid &= np.isfinite(remaining) & (
-            remaining > (3600 / _YEAR_SECONDS if greek == "Charm" else 0)
+            remaining > (charm_hours * 3600 / _YEAR_SECONDS if greek == "Charm" else 0)
         )
         data["_t"] = remaining
     data = data.loc[valid].copy()
@@ -152,9 +155,9 @@ def compute_exposures(
                     return european_delta(s[ix], k[ix], tt, vv, call[ix], r, q)  # noqa: B023
 
                 if greek == "Charm":
-                    delta_change[ix] = delta(t[ix] - 3600 / _YEAR_SECONDS, vol[ix]) - delta(
-                        t[ix], vol[ix]
-                    )
+                    delta_change[ix] = delta(
+                        t[ix] - charm_hours * 3600 / _YEAR_SECONDS, vol[ix]
+                    ) - delta(t[ix], vol[ix])
                 else:
                     bump = np.minimum(0.005, vol[ix] / 2)
                     delta_change[ix] = (

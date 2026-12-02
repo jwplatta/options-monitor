@@ -85,3 +85,45 @@ def test_european_charm_and_vanna_use_signed_open_interest() -> None:
         assert excluded == 0
         assert np.isfinite(out["exposure"]).all()
         assert out["exposure"].iloc[0] == pytest.approx(-2 * out["exposure"].iloc[1])
+
+
+@pytest.mark.parametrize("exercise", ["E", "A"])
+def test_charm_horizon_calculates_finite_delta_change(exercise: str) -> None:
+    df = pd.DataFrame(
+        {
+            "strike": [105],
+            "expiration_date": ["2026-12-10"],
+            "contract_type": ["PUT"],
+            "open_interest": [1],
+            "multiplier": [100],
+            "volatility": [20],
+            "exercise_type": [exercise],
+            "settlement_type": ["P"],
+        }
+    )
+    sample = datetime(2026, 12, 1, 16, tzinfo=UTC)
+    hour, _ = compute_exposures(df, 100, sample, "Charm", charm_hours=1)
+    day, _ = compute_exposures(df, 100, sample, "Charm", charm_hours=24)
+    assert len(hour) == len(day) == 1
+    assert abs(day["exposure"].iloc[0]) > abs(hour["exposure"].iloc[0]) * 5
+
+
+def test_daily_charm_excludes_contracts_with_less_than_one_day() -> None:
+    df = pd.DataFrame(
+        {
+            "strike": [100, 100],
+            "expiration_date": ["2026-12-01", "2026-12-03"],
+            "contract_type": ["CALL", "CALL"],
+            "open_interest": [1, 1],
+            "multiplier": [100, 100],
+            "volatility": [20, 20],
+            "exercise_type": ["E", "E"],
+            "settlement_type": ["P", "P"],
+        }
+    )
+    sample = datetime(2026, 12, 1, 16, tzinfo=UTC)
+    hourly, hourly_excluded = compute_exposures(df, 100, sample, "Charm", charm_hours=1)
+    daily, daily_excluded = compute_exposures(df, 100, sample, "Charm", charm_hours=24)
+    assert len(hourly) == 2 and hourly_excluded == 0
+    assert len(daily) == 1 and daily_excluded == 1
+    assert daily.iloc[0]["expiration_date"] == "2026-12-03"

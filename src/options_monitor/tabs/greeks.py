@@ -48,9 +48,15 @@ def _render_exposure_table(matrix: pd.DataFrame) -> None:
 
 @st.cache_data(ttl=300, max_entries=24, show_spinner=False)
 def _calculate(
-    frame: pd.DataFrame, spot: float, sampled: datetime, greek: str, rate: float, dividend: float
+    frame: pd.DataFrame,
+    spot: float,
+    sampled: datetime,
+    greek: str,
+    rate: float,
+    dividend: float,
+    charm_hours: int,
 ) -> tuple[pd.DataFrame, int]:
-    return compute_exposures(frame, spot, sampled, greek, rate, dividend)
+    return compute_exposures(frame, spot, sampled, greek, rate, dividend, charm_hours=charm_hours)
 
 
 def render_greeks_tab() -> None:
@@ -96,6 +102,16 @@ def render_greeks_tab() -> None:
                 )
                 or "Gamma"
             )
+            charm_hours = 1
+            if greek == "Charm":
+                horizon = st.radio(
+                    "Charm horizon",
+                    ["1 hour", "1 day"],
+                    horizontal=True,
+                    key="greeks_charm_horizon",
+                )
+                charm_hours = 1 if horizon == "1 hour" else 24
+                st.caption(f"Contracts with at most {horizon} remaining are excluded.")
             v1, v2 = st.columns(2)
             with v1:
                 view = st.radio("View", ["Heatmap", "Chart"], horizontal=True, key="greeks_view")
@@ -146,7 +162,9 @@ def render_greeks_tab() -> None:
                     & (strikes <= spot * (1 + strike_pct / 100))
                 ].copy()
                 frame["expiration_date"] = pd.Timestamp(expiry)
-                result, omitted = _calculate(frame, spot, sampled_dt, str(greek), rate, dividend)
+                result, omitted = _calculate(
+                    frame, spot, sampled_dt, str(greek), rate, dividend, charm_hours
+                )
                 excluded += omitted
                 results.append(result)
             if not results or all(x.empty for x in results):
@@ -193,7 +211,7 @@ def render_greeks_tab() -> None:
                 st.plotly_chart(fig, width="stretch")
             scenario = {
                 "Gamma": "1% spot increase",
-                "Charm": "one hour passing",
+                "Charm": "one hour passing" if charm_hours == 1 else "one calendar day passing",
                 "Vanna": "1 volatility-point increase",
             }[str(greek)]
             st.caption(
@@ -208,7 +226,6 @@ def render_greeks_tab() -> None:
                     f"Expiry snapshots: {earliest:%Y-%m-%d %H:%M:%S %Z} to "
                     f"{latest:%Y-%m-%d %H:%M:%S %Z}. "
                     "Expiry assumed 8:30 CT for AM and 15:00 CT for PM settlement. "
-                    "Charm excludes contracts with at most one hour remaining."
                 )
 
     render()
