@@ -18,6 +18,34 @@ from options_monitor.data.symbol_selector import symbol_selector
 _CT = ZoneInfo("America/Chicago")
 
 
+def _render_exposure_table(matrix: pd.DataFrame) -> None:
+    """Show a scrollable strike-by-expiry table with signed intensity colors."""
+    ordered = matrix.sort_index(ascending=False).copy()
+    ordered.index = [f"{float(strike):g}" for strike in ordered.index]
+    ordered.index.name = "Strike / Expiry"
+    values = ordered.to_numpy(dtype=float)
+    finite = np.abs(values[np.isfinite(values)])
+    bound = float(finite.max()) if finite.size else 0.0
+
+    def color_column(column: pd.Series) -> list[str]:
+        styles = []
+        for value in column:
+            if pd.isna(value) or bound == 0:
+                styles.append("")
+                continue
+            strength = min(abs(float(value)) / bound, 1.0)
+            if value >= 0:
+                rgb = (int(28 - 20 * strength), int(30 + 100 * strength), int(29 + 30 * strength))
+            else:
+                rgb = (int(30 + 120 * strength), int(28 - 15 * strength), int(28 - 15 * strength))
+            styles.append(f"background-color: rgb{rgb}; color: #ffffff")
+        return styles
+
+    formatted = ordered.map(lambda value: f"{value:,.0f}" if pd.notna(value) else "")
+    styled = formatted.style.apply(lambda column: color_column(ordered[column.name]), axis=0)
+    st.dataframe(styled, width="stretch", height=min(650, 38 + len(ordered) * 35))
+
+
 @st.cache_data(ttl=300, max_entries=24, show_spinner=False)
 def _calculate(
     frame: pd.DataFrame, spot: float, sampled: datetime, greek: str, rate: float, dividend: float
@@ -135,29 +163,7 @@ def render_greeks_tab() -> None:
                 index="strike", columns="expiration_date", values="exposure"
             ).sort_index(ascending=False)
             if view == "Heatmap":
-                values = matrix.to_numpy(dtype=float)
-                bound = float(np.nanmax(np.abs(values))) or 1.0
-                fig = go.Figure(
-                    go.Heatmap(
-                        x=list(matrix.columns),
-                        y=[str(x) for x in matrix.index],
-                        z=values,
-                        text=np.where(
-                            np.isfinite(values), np.vectorize(lambda x: f"{x:,.0f}")(values), ""
-                        ),
-                        texttemplate="%{text}",
-                        colorscale="RdYlGn",
-                        zmin=-bound,
-                        zmax=bound,
-                        colorbar={"title": units},
-                        hovertemplate=(
-                            "Expiry %{x}<br>Strike %{y}<br>Exposure %{z:,.2f}<extra></extra>"
-                        ),
-                    )
-                )
-                fig.update_layout(
-                    xaxis_title="Expiry", yaxis_title="Strike", yaxis_autorange="reversed"
-                )
+                _render_exposure_table(matrix)
             else:
                 totals = (
                     grouped.groupby("strike", as_index=False)["exposure"]
@@ -177,11 +183,14 @@ def render_greeks_tab() -> None:
                     line_color="white",
                     annotation_text=f"Spot {spot:,.2f}",
                 )
-                fig.update_layout(xaxis_title="Strike", yaxis_title=units)
-            fig.update_layout(
-                template="plotly_dark", height=650, margin={"l": 40, "r": 20, "t": 30, "b": 40}
-            )
-            st.plotly_chart(fig, use_container_width=True)
+                fig.update_layout(
+                    xaxis_title="Strike",
+                    yaxis_title=units,
+                    template="plotly_dark",
+                    height=650,
+                    margin={"l": 40, "r": 20, "t": 30, "b": 40},
+                )
+                st.plotly_chart(fig, width="stretch")
             scenario = {
                 "Gamma": "1% spot increase",
                 "Charm": "one hour passing",
