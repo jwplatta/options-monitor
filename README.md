@@ -199,3 +199,21 @@ does not delete this shared inventory; the next successful scan replaces its ran
 
 Settings displays every configured option root with its underlying and asset class
 in a read-only table. These are YAML-configured roots, not a live bucket listing.
+
+### Greeks
+
+The Greeks tab shows open-interest-weighted scenarios by strike and expiration.
+Gamma uses the chain's gamma for a 1% spot increase; vanna models the delta change
+for a one-volatility-point IV increase; charm models the delta change over one
+calendar hour. Exposure is underlying-equivalent delta change; notional dollars
+multiply that value by spot. Calls are assumed long and puts short, so this is an
+OI-based positioning proxy, not observed dealer inventory or hedge flow.
+
+European charm and vanna use Black–Scholes delta; American contracts use a
+200-step CRR tree with early exercise. Rates and continuous dividend yields
+default to zero and can be changed in the tab. The chain does not contain a
+discrete dividend schedule, and tree results can vary with resolution, especially
+near exercise boundaries. The model assumes AM settlement at 08:30 CT and PM
+settlement at 15:00 CT; check instrument-specific settlement conventions. Charm
+excludes contracts with at most one hour remaining. Expiry snapshots may have
+different timestamps, and invalid contracts are excluded and counted.
