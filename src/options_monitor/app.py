@@ -6,15 +6,17 @@ import streamlit as st
 
 from options_monitor.tabs.flow import render_flow_tab
 from options_monitor.tabs.gex import render_gex_tab
+from options_monitor.tabs.greeks import render_greeks_tab
 from options_monitor.tabs.history import render_history_tab
 from options_monitor.tabs.oi import render_oi_tab
 from options_monitor.tabs.settings import render_settings_page
 from options_monitor.tabs.vol import render_vol_tab
 
-_TOP_LEVEL_TABS = ["Vol", "GEX", "Flow", "OI", "History", "Settings"]
+_TOP_LEVEL_TABS = ["Vol", "GEX", "Greeks", "Flow", "OI", "History", "Settings"]
 _TAB_SPINNER_MSG: dict[str, str] = {
     "Vol": "Loading Vol...",
     "GEX": "Loading GEX...",
+    "Greeks": "Loading Greeks...",
     "History": "Loading History...",
     "Flow": "Loading Flow...",
     "OI": "Loading Open Interest...",
@@ -28,6 +30,9 @@ def _render_active_dashboard_tab(active_tab: str) -> None:
         return
     if active_tab == "GEX":
         render_gex_tab()
+        return
+    if active_tab == "Greeks":
+        render_greeks_tab()
         return
     if active_tab == "History":
         render_history_tab()
