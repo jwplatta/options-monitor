@@ -510,17 +510,10 @@ def _render_chain_indicators(
         )
     else:
         window = "last snapshot from 08:30–09:30 CT"
-    if move_is_0dte:
-        move_details = (
-            "0DTE move: ±spot × ATM IV ÷ √252 × √(remaining session / 6.5 hours); "
-            "assumes 3:00 p.m. CT expiration, capped at a full session before 8:30 a.m. "
-            "Based on the current time; unavailable after expiration."
-        )
-    else:
-        move_details = (
-            "Move to expiry: ±spot × ATM IV × √(calendar DTE / 365), counting dates "
-            "from the current Chicago date to expiration (e.g. tomorrow = 1 day)."
-        )
+    move_details = (
+        "Move to expiry: ±spot × ATM IV × √(actual time remaining / 365 days), "
+        "assuming 3:00 p.m. Chicago time expiration; unavailable after expiration."
+    )
     st.caption(
         f"{details} Same DTE, {window}; up to 365 calendar days. {move_details} "
         "ATM straddle is the sum of call and put bid/ask midpoints at the ATM strike."

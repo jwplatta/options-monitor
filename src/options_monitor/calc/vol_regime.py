@@ -57,9 +57,9 @@ def implied_move_for_expiry(
 ) -> tuple[float | None, bool]:
     """Return the implied move through expiration using the selected chain IV.
 
-    For 0DTE assume 15:00 Chicago expiration and a 6.5-hour regular session.
-    Before the 08:30 open the remaining fraction is capped at one full session;
-    after expiration no estimate is returned. Naive as-of times are UTC.
+    Assume 15:00 Chicago expiration and scale by actual elapsed calendar time
+    in a 365-day year. At or after expiration no estimate is returned. Naive
+    as-of times are UTC.
     """
     daily = implied_daily_move(spot, atm_iv)
     if as_of is None:
@@ -68,22 +68,15 @@ def implied_move_for_expiry(
         as_of = as_of.replace(tzinfo=UTC)
     local = as_of.astimezone(ZoneInfo("America/Chicago"))
     dte = calendar_days_to_expiry(expiry, local.date())
-    if dte < 0:
-        return None, False
-    if dte > 0:
-        if daily is None:
-            return None, False
-        # Later expiries use whole calendar days; retain today-to-tomorrow as 1 DTE.
-        assert atm_iv is not None
-        return spot * (atm_iv / 100) * math.sqrt(dte / 365), False
-    if daily is None:
-        return None, True
+    is_0dte = dte == 0
+    if dte < 0 or daily is None:
+        return None, is_0dte
     close = datetime.combine(expiry, time(15), tzinfo=local.tzinfo)
-    seconds = (close - local).total_seconds()
+    seconds = (close.astimezone(UTC) - as_of.astimezone(UTC)).total_seconds()
     if seconds <= 0:
-        return None, True
-    fraction = min(seconds / (6.5 * 3600), 1.0)
-    return daily * math.sqrt(fraction), True
+        return None, is_0dte
+    assert atm_iv is not None
+    return spot * (atm_iv / 100) * math.sqrt(seconds / (365 * 24 * 3600)), is_0dte
 
 
 def compute_atm_iv(snapshot: pd.DataFrame, spot: float) -> float | None:

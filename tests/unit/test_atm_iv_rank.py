@@ -138,7 +138,7 @@ def test_skew_panel_labels_zero_dte_move_as_remaining_session() -> None:
     rr = RiskReversalResult(1.0, 21.0, 20.0, 100.0, 95.0)
     fig = build_skew_indicators(rr, atm_iv=20, daily_move=0.8, move_is_0dte=True)
     assert "Move to 3pm" in fig.data[4].title.text
-    assert "remaining session" in fig.data[4].title.text
+    assert "actual time" in fig.data[4].title.text
     assert fig.data[4].value == pytest.approx(0.8)
 
 
@@ -149,4 +149,4 @@ def test_skew_panel_labels_move_to_expiry() -> None:
     rr = RiskReversalResult(1.0, 21.0, 20.0, 100.0, 95.0)
     fig = build_skew_indicators(rr, atm_iv=20, daily_move=1.26)
     assert "Implied Move to Expiry" in fig.data[4].title.text
-    assert "calendar days" in fig.data[4].title.text
+    assert "actual time" in fig.data[4].title.text
