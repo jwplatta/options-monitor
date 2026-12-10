@@ -454,10 +454,7 @@ def _render_atm_iv_rank(
     result = iv_rank(current_iv, [value for _, value in observations])
     st.metric("ATM IV rank", f"{result[0]:.1f}%" if result else "—")
     if observations:
-        st.caption(
-            f"ATM IV {current_iv:.2f}% · {len(observations)} days · "
-            f"{observations[0][0]} to {observations[-1][0]}"
-        )
+        st.caption(f"{len(observations)} days · {observations[0][0]} to {observations[-1][0]}")
     if result is not None:
         st.caption(f"Range {result[1]:.2f}–{result[2]:.2f}% · includes current IV")
     else:
@@ -501,11 +498,13 @@ def _render_chains_view(
         ].reset_index(drop=True)
     atm_iv = compute_atm_iv(atm_data, spot)
 
-    metrics, rank_column = st.columns([3, 1])
+    metrics, atm_column, rank_column = st.columns([3, 1, 1])
     with metrics:
         if rr_result is not None:
             fig_rr = build_skew_indicators(rr_result, spot=spot)
             st.plotly_chart(fig_rr, use_container_width=True)
+    with atm_column:
+        st.metric("ATM IV", f"{atm_iv:.2f}%" if atm_iv is not None else "—")
     with rank_column:
         _render_atm_iv_rank(symbol, selected_exp, sample_time, atm_iv)
 
