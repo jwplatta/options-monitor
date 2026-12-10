@@ -113,10 +113,11 @@ def build_skew_indicators(
                 font={"color": _NEUTRAL, "size": 18},
             )
 
+    fig.update_traces(title_font_size=14, number_font_size=42, selector={"type": "indicator"})
     fig.update_layout(
         template="plotly_dark",
-        height=140,
-        margin={"l": 20, "r": 20, "t": 30, "b": 10},
+        height=200,
+        margin={"l": 20, "r": 20, "t": 70, "b": 15},
         title_text=title,
         title_font_size=11,
     )

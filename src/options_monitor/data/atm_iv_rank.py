@@ -2,27 +2,30 @@
 
 from __future__ import annotations
 
+import sqlite3
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-from functools import lru_cache
+from pathlib import Path
 from threading import Lock
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
 import streamlit as st
-from tractatus.reader import CacheReader
+from tractatus.reader import CacheReader, ReaderConfig
 
 from options_monitor.calc.vol_regime import compute_atm_iv
+from options_monitor.data.option_root_config import source_namespace
+from options_monitor.data.sqlite_cache import cache_path
 
 _CHICAGO = ZoneInfo("America/Chicago")
 
 
-@lru_cache(maxsize=10000)
 def _daily_atm_iv(
     uri: str, revision: str, sample_date: date, dte: int, minute: int
 ) -> float | None:
-    """Select one exact-DTE snapshot within 30 minutes of the requested local time."""
+    """Select the last snapshot in the requested local-time window."""
     del revision
     reader = CacheReader()
     expiry = sample_date + timedelta(days=dte)
@@ -37,17 +40,18 @@ def _daily_atm_iv(
             ), selected AS (
                 SELECT sampled_at FROM chain
                 GROUP BY sampled_at
-                HAVING abs(date_diff('second',
-                                     CAST(sampled_at AT TIME ZONE 'America/Chicago' AS DATE),
-                                     sampled_at AT TIME ZONE 'America/Chicago') - ?) <= 1800
-                ORDER BY abs(date_diff('second',
-                                       CAST(sampled_at AT TIME ZONE 'America/Chicago' AS DATE),
-                                       sampled_at AT TIME ZONE 'America/Chicago') - ?), sampled_at
+                HAVING date_diff('second',
+                                 CAST(sampled_at AT TIME ZONE 'America/Chicago' AS DATE),
+                                 sampled_at AT TIME ZONE 'America/Chicago') >= ?
+                   AND date_diff('second',
+                                 CAST(sampled_at AT TIME ZONE 'America/Chicago' AS DATE),
+                                 sampled_at AT TIME ZONE 'America/Chicago') < ?
+                ORDER BY sampled_at DESC
                 LIMIT 1
             )
             SELECT chain.* FROM chain JOIN selected USING(sampled_at)
             """,
-            [uri, expiry, sample_date, minute * 60, minute * 60],
+            [uri, expiry, sample_date, minute * 60, (minute + (30 if dte == 0 else 60)) * 60],
         ).df()
     if frame.empty:
         return None
@@ -74,16 +78,86 @@ def iv_rank(current: float, historical: list[float]) -> tuple[float, float, floa
     return 100 * (current - low) / (high - low), low, high
 
 
+class _ObservationCache:
+    """Separate cache to avoid rebuilding the dashboard's shared SQLite schema."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        db_path = path or cache_path().parent / "atm_iv_rank.sqlite3"
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(db_path, timeout=30)
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS observations ("
+            "namespace TEXT NOT NULL, root TEXT NOT NULL, sample_date TEXT NOT NULL, "
+            "dte INTEGER NOT NULL, minute INTEGER NOT NULL, revision TEXT NOT NULL, "
+            "uri TEXT NOT NULL, calc_version INTEGER NOT NULL, iv REAL, "
+            "PRIMARY KEY(namespace,root,sample_date,dte,minute))"
+        )
+        self.conn.commit()
+
+    def get(
+        self, namespace: str, root: str, day: date, dte: int, minute: int, uri: str, revision: str
+    ) -> tuple[bool, float | None]:
+        row = self.conn.execute(
+            "SELECT iv FROM observations WHERE namespace=? AND root=? AND sample_date=? "
+            "AND dte=? AND minute=? AND uri=? AND revision=? AND calc_version=1",
+            (namespace, root, day.isoformat(), dte, minute, uri, revision),
+        ).fetchone()
+        return (
+            (False, None) if row is None else (True, float(row[0]) if row[0] is not None else None)
+        )
+
+    def put(
+        self,
+        namespace: str,
+        root: str,
+        day: date,
+        dte: int,
+        minute: int,
+        uri: str,
+        revision: str,
+        iv: float | None,
+    ) -> None:
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO observations VALUES (?,?,?,?,?,?,?,?,?)",
+                (namespace, root, day.isoformat(), dte, minute, revision, uri, 1, iv),
+            )
+
+    def close(self) -> None:
+        self.conn.close()
+
+
 def _compute_history(symbol: str, anchor: date, dte: int, minute: int) -> list[tuple[date, float]]:
     reader = CacheReader()
+    config = ReaderConfig.load()
+    namespace = source_namespace(config.minio_endpoint, config.minio_lakehouse_bucket)
     sources = reader.list_option_sources(
         symbol, anchor - timedelta(days=365), anchor - timedelta(days=1)
     )
     observations = []
-    for source in sources:
-        value = _daily_atm_iv(source.uri, source.revision, source.sample_date, dte, minute)
-        if value is not None:
-            observations.append((source.sample_date, value))
+    cache = _ObservationCache()
+    try:
+        for source in sources:
+            found, value = cache.get(
+                namespace, symbol, source.sample_date, dte, minute, source.uri, source.revision
+            )
+            if not found:
+                value = _daily_atm_iv(source.uri, source.revision, source.sample_date, dte, minute)
+                cache.put(
+                    namespace,
+                    symbol,
+                    source.sample_date,
+                    dte,
+                    minute,
+                    source.uri,
+                    source.revision,
+                    value,
+                )
+            if value is not None:
+                observations.append((source.sample_date, value))
+    finally:
+        cache.close()
     return observations
 
 
@@ -91,18 +165,21 @@ class _RankJobs:
     def __init__(self) -> None:
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="atm-iv-rank")
         self.lock = Lock()
-        self.jobs: dict[tuple[str, date, int, int], Future[list[tuple[date, float]]]] = {}
+        self.jobs: dict[
+            tuple[str, date, int, int], tuple[float, Future[list[tuple[date, float]]]]
+        ] = {}
 
     def request(
         self, symbol: str, anchor: date, dte: int, minute: int
     ) -> Future[list[tuple[date, float]]]:
         key = (symbol, anchor, dte, minute)
         with self.lock:
-            future = self.jobs.get(key)
-            if future is None:
+            entry = self.jobs.get(key)
+            if entry is None or (entry[1].done() and monotonic() - entry[0] >= 300):
                 future = self.executor.submit(_compute_history, *key)
-                self.jobs[key] = future
-            return future
+                self.jobs[key] = (monotonic(), future)
+                return future
+            return entry[1]
 
 
 @st.cache_resource
@@ -121,6 +198,6 @@ def request_rank_history(
     dte = (expiry - local.date()).days
     if dte < 0:
         return None
-    # Bucket to 15 minutes to avoid launching a full-year scan on each 5-minute refresh.
-    minute = (local.hour * 60 + local.minute) // 15 * 15
+    # 0DTE uses the same 30-minute interval; all other expiries use the first hour.
+    minute = (local.hour * 60 + local.minute) // 30 * 30 if dte == 0 else 8 * 60 + 30
     return _jobs().request(symbol, local.date(), dte, minute)

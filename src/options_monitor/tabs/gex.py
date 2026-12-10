@@ -472,10 +472,21 @@ def _render_chain_indicators(
         cols = st.columns(2)
         cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else "—")
         cols[1].metric("ATM IV rank", f"{rank:.1f}%" if rank is not None else status)
-    st.caption(
-        f"{details} Same DTE, within 30 minutes of the chain time rounded down "
-        "to 15 minutes; up to 365 calendar days."
-    )
+    sample_local = pd.Timestamp(sampled_at) if sampled_at is not None else None
+    if sample_local is not None and sample_local.tzinfo is None:
+        sample_local = sample_local.tz_localize("UTC")
+    dte = (expiry - sample_local.tz_convert(_CHICAGO).date()).days if sample_local else None
+    if dte == 0 and sample_local is not None:
+        local = sample_local.tz_convert(_CHICAGO)
+        start = local.hour * 60 + (local.minute // 30) * 30
+        end = start + 30
+        window = (
+            f"last snapshot {start // 60:02d}:{start % 60:02d}–"
+            f"{(end // 60) % 24:02d}:{end % 60:02d} CT"
+        )
+    else:
+        window = "last snapshot from 08:30–09:30 CT"
+    st.caption(f"{details} Same DTE, {window}; up to 365 calendar days.")
 
 
 def _render_chains_view(
