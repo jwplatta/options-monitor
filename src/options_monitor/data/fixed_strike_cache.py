@@ -10,7 +10,7 @@ from tractatus.reader import OptionSource
 
 from options_monitor.data.sqlite_cache import connect_cache
 
-_CALC_VERSION = 1
+_CALC_VERSION = 2
 
 
 def _source_stamps(sources: list[OptionSource], namespace: tuple[str, str]) -> list[list[str]]:
@@ -27,23 +27,26 @@ def _serialize_stats(stats: pd.DataFrame) -> str:
     return json.dumps(rows)
 
 
-def _deserialize_stats(payload: str) -> pd.DataFrame:
+def _deserialize_stats(payload: str, metric: str = "zscore") -> pd.DataFrame:
     rows = json.loads(payload)
+    columns = ["iv_min", "iv_max", "count"] if metric == "rank" else ["iv_mean", "iv_std", "count"]
     if not rows:
-        return pd.DataFrame(columns=["iv_mean", "iv_std", "count"])
+        return pd.DataFrame(columns=columns)
     frame = pd.DataFrame.from_records(rows)
-    frame["iv_mean"] = pd.to_numeric(frame["iv_mean"], errors="coerce")
-    frame["iv_std"] = pd.to_numeric(frame["iv_std"], errors="coerce")
+    for column in columns[:-1]:
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
     frame["count"] = pd.to_numeric(frame["count"], errors="coerce").astype("int64")
-    return frame.set_index(["contract_type", "dte_bucket", "moneyness_bucket"])[
-        ["iv_mean", "iv_std", "count"]
-    ]
+    return frame.set_index(["contract_type", "dte_bucket", "moneyness_bucket"])[columns]
 
 
 class FixedStrikeBucketStore:
     """Cache one bucket-stat result for a parameter set and exact Parquet sources."""
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, metric: str = "zscore") -> None:
+        if metric not in {"rank", "zscore"}:
+            raise ValueError(f"Unknown metric: {metric}")
+        self._metric = metric
+        self._table = "iv_rank_bucket_stats" if metric == "rank" else "bucket_stats"
         self._conn = connect_cache(path)
 
     def __enter__(self) -> FixedStrikeBucketStore:
@@ -56,7 +59,7 @@ class FixedStrikeBucketStore:
         """Invalidate one parameter set before an explicit refresh."""
         with self._conn:
             self._conn.execute(
-                "DELETE FROM bucket_stats "
+                f"DELETE FROM {self._table} "
                 "WHERE symbol=? AND lookback_days=? AND interval_minutes=?",
                 (symbol, lookback_days, interval_minutes),
             )
@@ -71,7 +74,7 @@ class FixedStrikeBucketStore:
     ) -> tuple[pd.DataFrame, int] | None:
         stamps = _source_stamps(sources, namespace)
         row = self._conn.execute(
-            """SELECT calc_version, source_stamps_json, stats_json, sample_days FROM bucket_stats
+            f"""SELECT calc_version, source_stamps_json, stats_json, sample_days FROM {self._table}
                WHERE symbol=? AND lookback_days=? AND interval_minutes=?""",
             (symbol, lookback_days, interval_minutes),
         ).fetchone()
@@ -79,7 +82,7 @@ class FixedStrikeBucketStore:
             return None
         if json.loads(row[1]) != stamps:
             return None
-        return _deserialize_stats(row[2]), int(row[3])
+        return _deserialize_stats(row[2], self._metric), int(row[3])
 
     def put(
         self,
@@ -94,7 +97,7 @@ class FixedStrikeBucketStore:
         stamps = _source_stamps(sources, namespace)
         with self._conn:
             self._conn.execute(
-                """INSERT INTO bucket_stats
+                f"""INSERT INTO {self._table}
                    (symbol, lookback_days, interval_minutes, calc_version,
                     source_stamps_json, stats_json, sample_days)
                    VALUES (?, ?, ?, ?, ?, ?, ?)

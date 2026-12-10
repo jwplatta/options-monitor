@@ -24,6 +24,12 @@ _SCHEMA: tuple[str, ...] = (
             sample_days INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (symbol, lookback_days, interval_minutes)
         )""",
+    """CREATE TABLE iv_rank_bucket_stats (
+            symbol TEXT NOT NULL, lookback_days INTEGER NOT NULL, interval_minutes INTEGER NOT NULL,
+            calc_version INTEGER NOT NULL, source_stamps_json TEXT NOT NULL,
+            stats_json TEXT NOT NULL, sample_days INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (symbol, lookback_days, interval_minutes)
+        )""",
     """CREATE TABLE skew_curves (
             symbol TEXT NOT NULL,
             sample_date TEXT NOT NULL,

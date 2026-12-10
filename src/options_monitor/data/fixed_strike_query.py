@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 
 import duckdb
 import pandas as pd
-from tractatus.calc.iv_zscore import _DTE_EDGES, _MONEYNESS_EDGES
+
+from options_monitor.calc.iv_zscore import _DTE_EDGES, _MONEYNESS_EDGES
 
 
-def _bucket_case(column: str, edges: list[float], suffix: str = "") -> str:
+def _bucket_case(column: str, edges: Sequence[float], suffix: str = "") -> str:
     parts = []
     for i, (left, right) in enumerate(zip(edges, edges[1:], strict=False)):
         label = f"{left:g}-{right:g}d" if suffix else f"{left:.2f}/{right:.2f}"
@@ -20,11 +22,20 @@ def _bucket_case(column: str, edges: list[float], suffix: str = "") -> str:
 
 
 def aggregate_bucket_stats(
-    conn: duckdb.DuckDBPyConnection, uris: list[str], start: date, interval_minutes: int
+    conn: duckdb.DuckDBPyConnection,
+    uris: list[str],
+    start: date,
+    interval_minutes: int,
+    metric: str = "zscore",
 ) -> tuple[pd.DataFrame, int]:
     """Match the historical sampling and bucket rules without materializing chains in Python."""
     dte_case = _bucket_case("dte", _DTE_EDGES, "d")
     money_case = _bucket_case("log_moneyness", _MONEYNESS_EDGES)
+    aggregates = (
+        "min(volatility) AS iv_min, max(volatility) AS iv_max"
+        if metric == "rank"
+        else "avg(volatility) AS iv_mean, stddev_samp(volatility) AS iv_std"
+    )
     query = f"""
         WITH ranked AS (
             SELECT sampled_at, expiration_date, strike, contract_type, volatility, underlying_price,
@@ -51,7 +62,7 @@ def aggregate_bucket_stats(
             FROM prepared WHERE dte >= 0 AND NOT (dte=0 AND local_hour>=13)
         ), stats AS (
             SELECT contract_type, dte_bucket, moneyness_bucket,
-                   avg(volatility) AS iv_mean, stddev_samp(volatility) AS iv_std, count(*) AS count
+                   {aggregates}, count(*) AS count
             FROM bucketed WHERE dte_bucket IS NOT NULL AND moneyness_bucket IS NOT NULL
             GROUP BY ALL
         )
@@ -69,6 +80,12 @@ def aggregate_bucket_stats(
         ).fetchone()
         if days is None:
             raise RuntimeError("Sample day count query returned no result")
-        return pd.DataFrame(columns=["iv_mean", "iv_std", "count"]), int(days[0])
+        return pd.DataFrame(
+            columns=(
+                ["iv_min", "iv_max", "count"]
+                if metric == "rank"
+                else ["iv_mean", "iv_std", "count"]
+            )
+        ), int(days[0])
     sample_days = int(frame.pop("sample_days").iloc[0])
     return frame.set_index(["contract_type", "dte_bucket", "moneyness_bucket"]), sample_days

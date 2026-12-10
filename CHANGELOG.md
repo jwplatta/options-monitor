@@ -3,10 +3,12 @@
 ## Unreleased
 
 ### Fixed
+- Separate 0DTE and 1DTE comparisons in Fixed Strike Vol.
 - Aggregate Fixed Strike historical volatility buckets in bounded DuckDB queries rather than materializing full historical chains in Python.
 - Fixed Fixed Strike Vol historical cache validation for remote Parquet sources and their revisions.
 
 ### Changed
+- Add an IV rank heatmap to Fixed Strike Vol, with a toggle for z-scores and separate cached statistics.
 - Moved risk-reversal and 25-delta IV interpolation into Options Monitor’s local calculation package; charts, workers, profilers, and tests now share that implementation.
 - Reuse a persistent, range-aware multi-root historical file inventory across Vol Regime symbol/DTE jobs, using merged Tractatus PR #41.
 - Added a read-only table of all configured option roots, underlyings, and asset classes to Settings.
