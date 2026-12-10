@@ -11,10 +11,10 @@ from options_monitor.tabs.oi import render_oi_tab
 from options_monitor.tabs.settings import render_settings_page
 from options_monitor.tabs.vol import render_vol_tab
 
-_TOP_LEVEL_TABS = ["Vol", "GEX", "Chains", "Flow", "OI", "History", "Settings"]
+_TOP_LEVEL_TABS = ["Vol", "Greeks", "Chains", "Flow", "OI", "History", "Settings"]
 _TAB_SPINNER_MSG: dict[str, str] = {
     "Vol": "Loading Vol...",
-    "GEX": "Loading GEX...",
+    "Greeks": "Loading Greeks...",
     "Chains": "Loading Chains...",
     "History": "Loading History...",
     "Flow": "Loading Flow...",
@@ -27,7 +27,7 @@ def _render_active_dashboard_tab(active_tab: str) -> None:
     if active_tab == "Vol":
         render_vol_tab()
         return
-    if active_tab == "GEX":
+    if active_tab == "Greeks":
         render_gex_tab()
         return
     if active_tab == "Chains":
@@ -58,6 +58,8 @@ def render_dashboard() -> None:
 
     with st.sidebar:
         st.title("Options Monitor")
+        if st.session_state.get("dashboard_tab") == "GEX":
+            st.session_state["dashboard_tab"] = "Greeks"
         active_tab = str(
             st.radio(
                 "Navigation",

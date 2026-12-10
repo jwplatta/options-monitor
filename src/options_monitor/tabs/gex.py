@@ -772,7 +772,7 @@ def _render_active_gex_view(
 
 
 def render_gex_tab() -> None:
-    st.subheader("GEX")
+    st.subheader("Greeks")
 
     @st.fragment(run_every="5m")
     def _render() -> None:

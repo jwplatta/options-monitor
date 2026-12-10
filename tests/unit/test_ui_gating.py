@@ -486,3 +486,12 @@ def test_chains_tab_owns_controls_and_dispatches(monkeypatch) -> None:
     monkeypatch.setattr(gamma_map, "_render_chains_view", lambda *args: calls.append(args))
     gamma_map.render_chains_tab()
     assert calls == ["chains", ("SPXW", date(2026, 12, 10), 5.0)]
+
+
+def test_greeks_primary_tab_routes_to_existing_gex_view(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(app, "render_gex_tab", lambda: calls.append("greeks"))
+    app._render_active_dashboard_tab("Greeks")
+    assert calls == ["greeks"]
+    assert "Greeks" in app._TOP_LEVEL_TABS
+    assert "GEX" not in app._TOP_LEVEL_TABS
