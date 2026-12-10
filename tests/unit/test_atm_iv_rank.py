@@ -55,13 +55,16 @@ def test_skew_panel_includes_atm_and_rank_while_loading() -> None:
     from options_monitor.charts.skew_indicators import build_skew_indicators
 
     rr = RiskReversalResult(1.0, 21.0, 20.0, 100.0, 95.0)
-    pending = build_skew_indicators(rr, atm_iv=20.0, rank_status="Loading…")
-    assert len(pending.data) == 5
+    pending = build_skew_indicators(rr, atm_iv=20.0, daily_move=1.26, rank_status="Loading…")
+    assert len(pending.data) == 6
     assert pending.data[3].value == 20.0
-    assert pending.data[4].value is None
+    assert pending.data[4].value == pytest.approx(1.26)
+    assert pending.data[5].value is None
     assert any(annotation.text == "Loading…" for annotation in pending.layout.annotations)
     ready = build_skew_indicators(rr, atm_iv=20.0, atm_iv_rank=70.8)
-    assert ready.data[4].value == pytest.approx(70.8)
+    assert ready.data[5].value == pytest.approx(70.8)
+    assert pending.data[3].domain.y == pending.data[4].domain.y
+    assert pending.data[3].domain.x[1] <= pending.data[4].domain.x[0]
 
 
 def test_window_uses_last_sample_and_excludes_next_interval(tmp_path, monkeypatch) -> None:

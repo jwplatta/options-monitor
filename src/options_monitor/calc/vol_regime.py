@@ -39,6 +39,15 @@ def percentile_rank(
     return 100.0 * count_le / len(vals)
 
 
+def implied_daily_move(spot: float, atm_iv: float | None) -> float | None:
+    """Approximate one-trading-day, one-sigma underlying move from annualized IV."""
+    if atm_iv is None or not math.isfinite(spot) or not math.isfinite(atm_iv):
+        return None
+    if spot <= 0 or atm_iv <= 0:
+        return None
+    return spot * (atm_iv / 100) / math.sqrt(252)
+
+
 def compute_atm_iv(snapshot: pd.DataFrame, spot: float) -> float | None:
     """Return ATM implied volatility from a single-expiry options snapshot.
 

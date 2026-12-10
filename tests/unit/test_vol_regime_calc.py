@@ -82,3 +82,12 @@ class TestBuildVolRegimeRow:
 
     def test_insufficient_history(self) -> None:
         assert build_vol_regime_row(20.0, 0.0, [19.0], [1.0]) is None
+
+
+def test_implied_daily_move_uses_annual_iv_in_percent() -> None:
+    from options_monitor.calc.vol_regime import implied_daily_move
+
+    assert implied_daily_move(100, 20) == pytest.approx(100 * 0.2 / 252**0.5)
+    assert implied_daily_move(100, None) is None
+    assert implied_daily_move(0, 20) is None
+    assert implied_daily_move(100, float("nan")) is None

@@ -18,9 +18,10 @@ def build_skew_indicators(
     title: str = "",
     atm_iv: float | None = None,
     atm_iv_rank: float | None = None,
+    daily_move: float | None = None,
     rank_status: str = "—",
 ) -> go.Figure:
-    """One-row Plotly indicator figure showing 25-delta risk reversal scalar metrics.
+    """Two-row indicator panel with skew, ATM volatility and daily move.
 
     Tiles (left to right):
       1. Risk Reversal value (sign-colored, number+delta mode)
@@ -30,9 +31,10 @@ def build_skew_indicators(
     rr_color = _GREEN if rr.rr > 0.5 else (_RED if rr.rr < -0.5 else _NEUTRAL)
 
     fig = make_subplots(
-        rows=1,
-        cols=5,
-        specs=[[{"type": "indicator"}] * 5],
+        rows=2,
+        cols=3,
+        specs=[[{"type": "indicator"}] * 3 for _ in range(2)],
+        vertical_spacing=0.2,
     )
 
     # Tile 1: Risk Reversal (number + delta arrow relative to zero)
@@ -87,18 +89,30 @@ def build_skew_indicators(
         col=3,
     )
 
-    for col, label, value in (
-        (4, "ATM IV", atm_iv),
-        (5, "ATM IV Rank", atm_iv_rank),
+    for col, label, value, prefix, suffix in (
+        (1, "ATM IV", atm_iv, "", "%"),
+        (
+            2,
+            "Implied Daily Move<br><span style='font-size:0.75em'>1σ · √252</span>",
+            daily_move,
+            "±",
+            "",
+        ),
+        (3, "ATM IV Rank", atm_iv_rank, "", "%"),
     ):
         fig.add_trace(
             go.Indicator(
                 mode="number",
                 value=value,
                 title={"text": label},
-                number={"suffix": "%", "font": {"color": _NEUTRAL}, "valueformat": ".2f"},
+                number={
+                    "prefix": prefix,
+                    "suffix": suffix,
+                    "font": {"color": _NEUTRAL},
+                    "valueformat": ".2f",
+                },
             ),
-            row=1,
+            row=2,
             col=col,
         )
         if value is None:
@@ -108,7 +122,7 @@ def build_skew_indicators(
                 y=(domain.y[0] + domain.y[1]) / 2,
                 xref="paper",
                 yref="paper",
-                text=rank_status if col == 5 else "—",
+                text=rank_status if col == 3 else "—",
                 showarrow=False,
                 font={"color": _NEUTRAL, "size": 18},
             )
@@ -116,8 +130,8 @@ def build_skew_indicators(
     fig.update_traces(title_font_size=14, number_font_size=42, selector={"type": "indicator"})
     fig.update_layout(
         template="plotly_dark",
-        height=200,
-        margin={"l": 20, "r": 20, "t": 70, "b": 15},
+        height=400,
+        margin={"l": 20, "r": 20, "t": 60, "b": 15},
         title_text=title,
         title_font_size=11,
     )
