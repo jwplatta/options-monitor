@@ -16,6 +16,9 @@ def build_skew_indicators(
     rr: RiskReversalResult,
     spot: float | None = None,
     title: str = "",
+    atm_iv: float | None = None,
+    atm_iv_rank: float | None = None,
+    rank_status: str = "—",
 ) -> go.Figure:
     """One-row Plotly indicator figure showing 25-delta risk reversal scalar metrics.
 
@@ -28,8 +31,8 @@ def build_skew_indicators(
 
     fig = make_subplots(
         rows=1,
-        cols=3,
-        specs=[[{"type": "indicator"}] * 3],
+        cols=5,
+        specs=[[{"type": "indicator"}] * 5],
     )
 
     # Tile 1: Risk Reversal (number + delta arrow relative to zero)
@@ -83,6 +86,32 @@ def build_skew_indicators(
         row=1,
         col=3,
     )
+
+    for col, label, value in (
+        (4, "ATM IV", atm_iv),
+        (5, "ATM IV Rank", atm_iv_rank),
+    ):
+        fig.add_trace(
+            go.Indicator(
+                mode="number",
+                value=value,
+                title={"text": label},
+                number={"suffix": "%", "font": {"color": _NEUTRAL}, "valueformat": ".2f"},
+            ),
+            row=1,
+            col=col,
+        )
+        if value is None:
+            domain = fig.data[-1].domain
+            fig.add_annotation(
+                x=(domain.x[0] + domain.x[1]) / 2,
+                y=(domain.y[0] + domain.y[1]) / 2,
+                xref="paper",
+                yref="paper",
+                text=rank_status if col == 5 else "—",
+                showarrow=False,
+                font={"color": _NEUTRAL, "size": 18},
+            )
 
     fig.update_layout(
         template="plotly_dark",

@@ -49,3 +49,17 @@ def test_daily_atm_uses_exact_dte_and_nearest_clock_time(tmp_path, monkeypatch) 
     assert atm_iv_rank._daily_atm_iv(str(path), "r1", day, 0, 9 * 60) == pytest.approx(21)
     assert atm_iv_rank._daily_atm_iv(str(path), "r1", day, 1, 9 * 60) == pytest.approx(90)
     assert atm_iv_rank._daily_atm_iv(str(path), "r1", day, 0, 8 * 60) is None
+
+
+def test_skew_panel_includes_atm_and_rank_while_loading() -> None:
+    from options_monitor.calc.risk_reversal import RiskReversalResult
+    from options_monitor.charts.skew_indicators import build_skew_indicators
+
+    rr = RiskReversalResult(1.0, 21.0, 20.0, 100.0, 95.0)
+    pending = build_skew_indicators(rr, atm_iv=20.0, rank_status="Loading…")
+    assert len(pending.data) == 5
+    assert pending.data[3].value == 20.0
+    assert pending.data[4].value is None
+    assert any(annotation.text == "Loading…" for annotation in pending.layout.annotations)
+    ready = build_skew_indicators(rr, atm_iv=20.0, atm_iv_rank=70.8)
+    assert ready.data[4].value == pytest.approx(70.8)

@@ -17,7 +17,7 @@ from tractatus.calc.gex import (
 )
 from tractatus.calc.gex_term_structure import compute_gex_term_structure
 
-from options_monitor.calc.risk_reversal import compute_risk_reversal
+from options_monitor.calc.risk_reversal import RiskReversalResult, compute_risk_reversal
 from options_monitor.calc.vol_regime import compute_atm_iv
 from options_monitor.charts.gex_aggregate import build_gex_aggregate_chart
 from options_monitor.charts.gex_single import build_gex_single_expiry_chart
@@ -428,40 +428,53 @@ def _render_gex_history_view(
 
 
 @st.fragment(run_every="5s")
-def _render_atm_iv_rank(
-    symbol: str, expiry: date, sampled_at: datetime | None, current_iv: float | None
+def _render_chain_indicators(
+    symbol: str,
+    expiry: date,
+    sampled_at: datetime | None,
+    current_iv: float | None,
+    rr_result: RiskReversalResult | None,
+    spot: float,
 ) -> None:
-    """Show the same-DTE rank while historical source reads run in the background."""
-    if sampled_at is None or current_iv is None:
-        st.metric("ATM IV rank", "—")
-        st.caption("ATM IV or snapshot time unavailable.")
-        return
-    future = request_rank_history(symbol, sampled_at, expiry)
-    if future is None:
-        st.metric("ATM IV rank", "—")
-        st.caption("Expiry is before the sample date.")
-        return
-    if not future.done():
-        st.metric("ATM IV rank", "Loading…")
-        st.caption("Loading up to one year of same-DTE history.")
-        return
-    try:
-        observations = future.result()
-    except Exception as exc:
-        st.metric("ATM IV rank", "—")
-        st.caption(f"Could not load IV history: {exc}")
-        return
-    result = iv_rank(current_iv, [value for _, value in observations])
-    st.metric("ATM IV rank", f"{result[0]:.1f}%" if result else "—")
-    if observations:
-        st.caption(f"{len(observations)} days · {observations[0][0]} to {observations[-1][0]}")
-    if result is not None:
-        st.caption(f"Range {result[1]:.2f}–{result[2]:.2f}% · includes current IV")
+    """Render skew and ATM metrics together while rank history loads."""
+    rank = None
+    status = "—"
+    details = "ATM IV or snapshot time unavailable."
+    if sampled_at is not None and current_iv is not None:
+        future = request_rank_history(symbol, sampled_at, expiry)
+        if future is None:
+            details = "Expiry is before the sample date."
+        elif not future.done():
+            status = "Loading…"
+            details = "Loading up to one year of same-DTE history."
+        else:
+            try:
+                observations = future.result()
+                result = iv_rank(current_iv, [value for _, value in observations])
+                if result is not None:
+                    rank = result[0]
+                    details = (
+                        f"{len(observations)} days · {observations[0][0]} to "
+                        f"{observations[-1][0]} · range {result[1]:.2f}–{result[2]:.2f}% "
+                        "(includes current IV)."
+                    )
+                else:
+                    details = "At least two historical days and a nonzero IV range are required."
+            except Exception as exc:
+                details = f"Could not load IV history: {exc}"
+    if rr_result is not None:
+        fig = build_skew_indicators(
+            rr_result, spot=spot, atm_iv=current_iv, atm_iv_rank=rank, rank_status=status
+        )
+        st.plotly_chart(fig, width="stretch")
     else:
-        st.caption("At least two historical days and a nonzero IV range are required.")
+        st.caption("Skew metrics are unavailable for this chain.")
+        cols = st.columns(2)
+        cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else "—")
+        cols[1].metric("ATM IV rank", f"{rank:.1f}%" if rank is not None else status)
     st.caption(
-        "Same DTE, within 30 minutes of the chain time rounded down to 15 minutes; "
-        "up to 365 calendar days."
+        f"{details} Same DTE, within 30 minutes of the chain time rounded down "
+        "to 15 minutes; up to 365 calendar days."
     )
 
 
@@ -498,15 +511,7 @@ def _render_chains_view(
         ].reset_index(drop=True)
     atm_iv = compute_atm_iv(atm_data, spot)
 
-    metrics, atm_column, rank_column = st.columns([3, 1, 1])
-    with metrics:
-        if rr_result is not None:
-            fig_rr = build_skew_indicators(rr_result, spot=spot)
-            st.plotly_chart(fig_rr, use_container_width=True)
-    with atm_column:
-        st.metric("ATM IV", f"{atm_iv:.2f}%" if atm_iv is not None else "—")
-    with rank_column:
-        _render_atm_iv_rank(symbol, selected_exp, sample_time, atm_iv)
+    _render_chain_indicators(symbol, selected_exp, sample_time, atm_iv, rr_result, spot)
 
     if not gex_opts.empty:
         fig_single = build_gex_single_expiry_chart(
