@@ -18,11 +18,13 @@ from tractatus.calc.gex import (
 from tractatus.calc.gex_term_structure import compute_gex_term_structure
 
 from options_monitor.calc.risk_reversal import compute_risk_reversal
+from options_monitor.calc.vol_regime import compute_atm_iv
 from options_monitor.charts.gex_aggregate import build_gex_aggregate_chart
 from options_monitor.charts.gex_single import build_gex_single_expiry_chart
 from options_monitor.charts.gex_term_structure import build_gex_term_structure_chart
 from options_monitor.charts.skew_indicators import build_skew_indicators
 from options_monitor.charts.vol_skew import build_vol_skew_chart
+from options_monitor.data.atm_iv_rank import iv_rank, request_rank_history
 from options_monitor.data.intraday_options import (
     find_intraday_updated_at,
     find_latest_snapshots,
@@ -425,6 +427,47 @@ def _render_gex_history_view(
     st.plotly_chart(fig_agg, use_container_width=True)
 
 
+@st.fragment(run_every="5s")
+def _render_atm_iv_rank(
+    symbol: str, expiry: date, sampled_at: datetime | None, current_iv: float | None
+) -> None:
+    """Show the same-DTE rank while historical source reads run in the background."""
+    if sampled_at is None or current_iv is None:
+        st.metric("ATM IV rank", "—")
+        st.caption("ATM IV or snapshot time unavailable.")
+        return
+    future = request_rank_history(symbol, sampled_at, expiry)
+    if future is None:
+        st.metric("ATM IV rank", "—")
+        st.caption("Expiry is before the sample date.")
+        return
+    if not future.done():
+        st.metric("ATM IV rank", "Loading…")
+        st.caption("Loading up to one year of same-DTE history.")
+        return
+    try:
+        observations = future.result()
+    except Exception as exc:
+        st.metric("ATM IV rank", "—")
+        st.caption(f"Could not load IV history: {exc}")
+        return
+    result = iv_rank(current_iv, [value for _, value in observations])
+    st.metric("ATM IV rank", f"{result[0]:.1f}%" if result else "—")
+    if observations:
+        st.caption(
+            f"ATM IV {current_iv:.2f}% · {len(observations)} days · "
+            f"{observations[0][0]} to {observations[-1][0]}"
+        )
+    if result is not None:
+        st.caption(f"Range {result[1]:.2f}–{result[2]:.2f}% · includes current IV")
+    else:
+        st.caption("At least two historical days and a nonzero IV range are required.")
+    st.caption(
+        "Same DTE, within 30 minutes of the chain time rounded down to 15 minutes; "
+        "up to 365 calendar days."
+    )
+
+
 def _render_chains_view(
     symbol: str,
     selected_exp: date,
@@ -440,9 +483,31 @@ def _render_chains_view(
         _show_sample_caption(sampled_at, is_archive)
     gex_opts = _usable_gex_rows(single_opts, symbol)
     rr_result = compute_risk_reversal(single_opts)
-    if rr_result is not None:
-        fig_rr = build_skew_indicators(rr_result, spot=spot)
-        st.plotly_chart(fig_rr, use_container_width=True)
+    sample_time = sampled_at
+    if "sampled_at" in single_opts:
+        chain_time = pd.to_datetime(single_opts["sampled_at"], errors="coerce", utc=True).max()
+        if pd.notna(chain_time):
+            sample_time = chain_time.to_pydatetime()
+    atm_data = single_opts.copy()
+    if {"strike", "volatility", "contract_type"}.issubset(atm_data.columns):
+        for column in ("strike", "volatility"):
+            atm_data[column] = pd.to_numeric(atm_data[column], errors="coerce")
+        atm_data = atm_data.loc[
+            np.isfinite(atm_data["strike"])
+            & (atm_data["strike"] > 0)
+            & np.isfinite(atm_data["volatility"])
+            & (atm_data["volatility"] > 0)
+            & atm_data["contract_type"].astype("string").str.upper().isin(["CALL", "PUT"])
+        ].reset_index(drop=True)
+    atm_iv = compute_atm_iv(atm_data, spot)
+
+    metrics, rank_column = st.columns([3, 1])
+    with metrics:
+        if rr_result is not None:
+            fig_rr = build_skew_indicators(rr_result, spot=spot)
+            st.plotly_chart(fig_rr, use_container_width=True)
+    with rank_column:
+        _render_atm_iv_rank(symbol, selected_exp, sample_time, atm_iv)
 
     if not gex_opts.empty:
         fig_single = build_gex_single_expiry_chart(
