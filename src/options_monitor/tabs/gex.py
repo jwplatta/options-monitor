@@ -18,7 +18,11 @@ from tractatus.calc.gex import (
 from tractatus.calc.gex_term_structure import compute_gex_term_structure
 
 from options_monitor.calc.risk_reversal import RiskReversalResult, compute_risk_reversal
-from options_monitor.calc.vol_regime import compute_atm_iv, implied_move_for_expiry
+from options_monitor.calc.vol_regime import (
+    atm_straddle_mid,
+    compute_atm_iv,
+    implied_move_for_expiry,
+)
 from options_monitor.charts.gex_aggregate import build_gex_aggregate_chart
 from options_monitor.charts.gex_single import build_gex_single_expiry_chart
 from options_monitor.charts.gex_term_structure import build_gex_term_structure_chart
@@ -77,11 +81,20 @@ def _show_sample_caption(sampled_at: datetime, is_archive: bool = False) -> None
     st.caption(ts_ct)
 
 
-def _usable_gex_rows(options_df: pd.DataFrame, symbol: str) -> pd.DataFrame:
-    """Keep contracts with Greeks and fields required by both GEX series."""
+def _usable_gex_rows(
+    options_df: pd.DataFrame, symbol: str, deferred_warnings: list[str] | None = None
+) -> pd.DataFrame:
+    """Keep usable contracts, optionally collecting warnings for later display."""
+
+    def warn(message: str) -> None:
+        if deferred_warnings is None:
+            st.warning(message)
+        else:
+            deferred_warnings.append(message)
+
     required = {"strike", "gamma", "volatility", "open_interest", "contract_type"}
     if not required.issubset(options_df.columns):
-        st.warning(f"No valid {symbol} GEX contracts: required chain fields are missing.")
+        warn(f"No valid {symbol} GEX contracts: required chain fields are missing.")
         return options_df.iloc[0:0].copy()
 
     rows = options_df.copy()
@@ -101,12 +114,12 @@ def _usable_gex_rows(options_df: pd.DataFrame, symbol: str) -> pd.DataFrame:
     )
     rows = pd.DataFrame(rows.loc[valid].copy())
     if rows.empty:
-        st.warning(
+        warn(
             f"No valid {symbol} GEX contracts in this sample. "
             "Gamma must be nonnegative, implied volatility and open interest must be positive."
         )
     elif len(rows) < len(options_df):
-        st.warning(
+        warn(
             f"GEX uses {len(rows):,} of {len(options_df):,} {symbol} contracts; "
             "contracts with invalid Greeks or required fields were excluded."
         )
@@ -431,6 +444,7 @@ def _render_chain_indicators(
     current_iv: float | None,
     rr_result: RiskReversalResult | None,
     spot: float,
+    straddle: float | None,
 ) -> None:
     """Render skew and ATM metrics together while rank history loads."""
     rank = None
@@ -466,19 +480,21 @@ def _render_chain_indicators(
             atm_iv=current_iv,
             atm_iv_rank=rank,
             daily_move=daily_move,
+            atm_straddle=straddle,
             move_is_0dte=move_is_0dte,
             rank_status=status,
         )
         st.plotly_chart(fig, width="stretch")
     else:
         st.caption("Skew metrics are unavailable for this chain.")
-        cols = st.columns(3)
+        cols = st.columns(4)
         cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else "—")
         cols[1].metric(
             "0DTE move to 3pm (1σ)" if move_is_0dte else "1-day implied move (1σ; not to expiry)",
             f"±{daily_move:,.2f}" if daily_move is not None else "—",
         )
-        cols[2].metric("ATM IV rank", f"{rank:.1f}%" if rank is not None else status)
+        cols[2].metric("ATM straddle (mid)", f"{straddle:,.2f}" if straddle is not None else "—")
+        cols[3].metric("ATM IV rank", f"{rank:.1f}%" if rank is not None else status)
     sample_local = pd.Timestamp(sampled_at) if sampled_at is not None else None
     if sample_local is not None and sample_local.tzinfo is None:
         sample_local = sample_local.tz_localize("UTC")
@@ -504,7 +520,10 @@ def _render_chain_indicators(
             "1-day move: ±spot × ATM IV ÷ √252, a full trading-day 1σ approximation "
             "in underlying points or dollars, not the move to option expiry."
         )
-    st.caption(f"{details} Same DTE, {window}; up to 365 calendar days. {move_details}")
+    st.caption(
+        f"{details} Same DTE, {window}; up to 365 calendar days. {move_details} "
+        "ATM straddle is the sum of call and put bid/ask midpoints at the ATM strike."
+    )
 
 
 def _render_chains_view(
@@ -520,7 +539,8 @@ def _render_chains_view(
     single_opts, spot, strike_range, sampled_at, is_archive = loaded
     if sampled_at is not None:
         _show_sample_caption(sampled_at, is_archive)
-    gex_opts = _usable_gex_rows(single_opts, symbol)
+    gex_warnings: list[str] = []
+    gex_opts = _usable_gex_rows(single_opts, symbol, deferred_warnings=gex_warnings)
     rr_result = compute_risk_reversal(single_opts)
     sample_time = sampled_at
     if "sampled_at" in single_opts:
@@ -540,7 +560,9 @@ def _render_chains_view(
         ].reset_index(drop=True)
     atm_iv = compute_atm_iv(atm_data, spot)
 
-    _render_chain_indicators(symbol, selected_exp, sample_time, atm_iv, rr_result, spot)
+    straddle = atm_straddle_mid(single_opts, spot)
+    implied_move, _ = implied_move_for_expiry(spot, atm_iv, sample_time, selected_exp)
+    _render_chain_indicators(symbol, selected_exp, sample_time, atm_iv, rr_result, spot, straddle)
 
     if not gex_opts.empty:
         fig_single = build_gex_single_expiry_chart(
@@ -548,8 +570,11 @@ def _render_chains_view(
             spot=spot,
             strike_range=strike_range,
             title=f"{symbol} GEX {selected_exp}",
+            implied_move=implied_move,
         )
         st.plotly_chart(fig_single, use_container_width=True)
+        if implied_move is not None and implied_move > 0:
+            st.caption("Gray lines mark spot ± the implied move shown above.")
 
     chain_view = st.segmented_control(
         "Chain chart",
@@ -598,6 +623,9 @@ def _render_chains_view(
             abs_puts=True,
         )
         st.plotly_chart(fig_delta, use_container_width=True)
+
+    for message in gex_warnings:
+        st.warning(message)
 
 
 def _render_history_view(

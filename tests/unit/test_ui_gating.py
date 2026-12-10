@@ -495,3 +495,20 @@ def test_greeks_primary_tab_routes_to_existing_gex_view(monkeypatch) -> None:
     assert calls == ["greeks"]
     assert "Greeks" in app._TOP_LEVEL_TABS
     assert "GEX" not in app._TOP_LEVEL_TABS
+
+
+def test_gex_coverage_warning_can_be_deferred(monkeypatch) -> None:
+    warnings = []
+    monkeypatch.setattr(gamma_map.st, "warning", lambda msg: pytest.fail("warning displayed early"))
+    rows = pd.DataFrame(
+        {
+            "strike": [100, 105],
+            "gamma": [0.02, 0.02],
+            "volatility": [20, 20],
+            "open_interest": [10, 0],
+            "contract_type": ["CALL", "PUT"],
+        }
+    )
+    filtered = gamma_map._usable_gex_rows(rows, "SPXW", deferred_warnings=warnings)
+    assert len(filtered) == 1
+    assert len(warnings) == 1 and "GEX uses 1 of 2 SPXW contracts" in warnings[0]

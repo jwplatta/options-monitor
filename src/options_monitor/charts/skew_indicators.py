@@ -19,6 +19,7 @@ def build_skew_indicators(
     atm_iv: float | None = None,
     atm_iv_rank: float | None = None,
     daily_move: float | None = None,
+    atm_straddle: float | None = None,
     move_is_0dte: bool = False,
     rank_status: str = "—",
 ) -> go.Figure:
@@ -33,9 +34,13 @@ def build_skew_indicators(
 
     fig = make_subplots(
         rows=2,
-        cols=3,
-        specs=[[{"type": "indicator"}] * 3 for _ in range(2)],
-        vertical_spacing=0.2,
+        cols=12,
+        specs=[
+            [{"type": "indicator", "colspan": 4}, None, None, None] * 3,
+            [{"type": "indicator", "colspan": 3}, None, None] * 4,
+        ],
+        horizontal_spacing=0.005,
+        vertical_spacing=0.24,
     )
 
     # Tile 1: Risk Reversal (number + delta arrow relative to zero)
@@ -70,7 +75,7 @@ def build_skew_indicators(
             number={"suffix": "%", "font": {"color": _RED}, "valueformat": ".2f"},
         ),
         row=1,
-        col=2,
+        col=5,
     )
 
     # Tile 3: 25D Call IV
@@ -87,13 +92,13 @@ def build_skew_indicators(
             number={"suffix": "%", "font": {"color": _GREEN}, "valueformat": ".2f"},
         ),
         row=1,
-        col=3,
+        col=9,
     )
 
     for col, label, value, prefix, suffix in (
         (1, "ATM IV", atm_iv, "", "%"),
         (
-            2,
+            4,
             (
                 "0DTE Move to 3pm<br><span style='font-size:0.75em'>1σ · remaining session</span>"
                 if move_is_0dte
@@ -104,7 +109,14 @@ def build_skew_indicators(
             "±",
             "",
         ),
-        (3, "ATM IV Rank", atm_iv_rank, "", "%"),
+        (
+            7,
+            "ATM Straddle<br><span style='font-size:0.75em'>bid/ask mids</span>",
+            atm_straddle,
+            "",
+            "",
+        ),
+        (10, "ATM IV Rank", atm_iv_rank, "", "%"),
     ):
         fig.add_trace(
             go.Indicator(
@@ -128,15 +140,15 @@ def build_skew_indicators(
                 y=(domain.y[0] + domain.y[1]) / 2,
                 xref="paper",
                 yref="paper",
-                text=rank_status if col == 3 else "—",
+                text=rank_status if col == 10 else "—",
                 showarrow=False,
                 font={"color": _NEUTRAL, "size": 18},
             )
 
-    fig.update_traces(title_font_size=14, number_font_size=42, selector={"type": "indicator"})
+    fig.update_traces(title_font_size=14, number_font_size=40, selector={"type": "indicator"})
     fig.update_layout(
         template="plotly_dark",
-        height=400,
+        height=330,
         margin={"l": 20, "r": 20, "t": 60, "b": 15},
         title_text=title,
         title_font_size=11,

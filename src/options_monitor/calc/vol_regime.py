@@ -121,6 +121,42 @@ def compute_atm_iv(snapshot: pd.DataFrame, spot: float) -> float | None:
     return float(np.mean(ivs)) if ivs else None
 
 
+def atm_straddle_mid(snapshot: pd.DataFrame, spot: float) -> float | None:
+    """Sum call and put bid/ask midpoints at the same strike used for ATM IV."""
+    required = {"strike", "volatility", "contract_type", "bid", "ask"}
+    if not required.issubset(snapshot.columns) or not math.isfinite(spot) or spot <= 0:
+        return None
+    frame = snapshot.copy()
+    for column in ("strike", "volatility", "bid", "ask"):
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+    frame["contract_type"] = frame["contract_type"].astype("string").str.upper()
+    valid_atm = frame.loc[
+        np.isfinite(frame["strike"])
+        & (frame["strike"] > 0)
+        & np.isfinite(frame["volatility"])
+        & (frame["volatility"] > 0)
+        & frame["contract_type"].isin(["CALL", "PUT"])
+    ].reset_index(drop=True)
+    if valid_atm.empty:
+        return None
+    nearest_index = int(np.argmin((valid_atm["strike"] - spot).abs().to_numpy()))
+    strike = float(valid_atm["strike"].iloc[nearest_index])
+    at_strike = frame.loc[frame["strike"] == strike]
+    mids = []
+    for side in ("CALL", "PUT"):
+        quotes = at_strike.loc[
+            (at_strike["contract_type"] == side)
+            & np.isfinite(at_strike["bid"])
+            & np.isfinite(at_strike["ask"])
+            & (at_strike["bid"] > 0)
+            & (at_strike["ask"] >= at_strike["bid"])
+        ]
+        if quotes.empty:
+            return None
+        mids.append((float(quotes["bid"].iloc[0]) + float(quotes["ask"].iloc[0])) / 2)
+    return sum(mids)
+
+
 def build_vol_regime_row(
     current_iv: float,
     current_rr: float,

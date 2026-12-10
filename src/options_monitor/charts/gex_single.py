@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pandas as pd
 import plotly.graph_objects as go
 
@@ -11,6 +13,7 @@ def build_gex_single_expiry_chart(
     spot: float,
     strike_range: float = 300.0,
     title: str = "GEX Single Expiry",
+    implied_move: float | None = None,
 ) -> go.Figure:
     """Grouped bar chart: call GEX (positive) and put GEX (negative) by strike.
 
@@ -62,6 +65,14 @@ def build_gex_single_expiry_chart(
         )
     )
     fig.add_vline(x=spot, line_dash="dash", line_color="white", annotation_text=f"Spot {spot:.0f}")
+    if implied_move is not None and math.isfinite(implied_move) and implied_move > 0:
+        for direction in (-1, 1):
+            fig.add_vline(
+                x=spot + direction * implied_move,
+                line_dash="dot",
+                line_color="#a0a0a0",
+                line_width=1.5,
+            )
     fig.add_hline(y=0, line_color="white", line_width=0.5)
     fig.update_layout(
         title=title,

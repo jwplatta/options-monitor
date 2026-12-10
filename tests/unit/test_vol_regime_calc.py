@@ -119,3 +119,22 @@ def test_zero_dte_move_scales_with_remaining_session() -> None:
     assert at_close is None
     assert next_day == pytest.approx(daily)
     assert implied_move_for_expiry(100, 20, None, expiry) == (None, False)
+
+
+def test_atm_straddle_uses_bid_ask_midpoints_at_atm_iv_strike() -> None:
+    from options_monitor.calc.vol_regime import atm_straddle_mid
+
+    chain = pd.DataFrame(
+        {
+            "strike": [100, 100, 105, 105],
+            "volatility": [20, 22, 24, 23],
+            "contract_type": ["CALL", "PUT", "CALL", "PUT"],
+            "bid": [3.0, 4.0, 1.0, 6.0],
+            "ask": [3.2, 4.2, 1.2, 6.2],
+        }
+    )
+    assert atm_straddle_mid(chain, 101) == pytest.approx(7.2)
+    chain.loc[1, "bid"] = 0.0
+    assert atm_straddle_mid(chain, 101) is None
+    chain.loc[1, "bid"] = 5.0
+    assert atm_straddle_mid(chain, 101) is None
