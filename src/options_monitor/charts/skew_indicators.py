@@ -95,10 +95,10 @@ def build_skew_indicators(
         (
             2,
             (
-                "Implied Move to 3pm<br>"
-                "<span style='font-size:0.75em'>1σ · remaining session</span>"
+                "0DTE Move to 3pm<br><span style='font-size:0.75em'>1σ · remaining session</span>"
                 if move_is_0dte
-                else "Implied Daily Move<br><span style='font-size:0.75em'>1σ · √252</span>"
+                else "1-Day Implied Move<br>"
+                "<span style='font-size:0.75em'>1σ · not to expiry</span>"
             ),
             daily_move,
             "±",

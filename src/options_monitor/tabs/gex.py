@@ -475,7 +475,7 @@ def _render_chain_indicators(
         cols = st.columns(3)
         cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else "—")
         cols[1].metric(
-            "Implied move to 3pm (1σ)" if move_is_0dte else "Implied daily move (1σ)",
+            "0DTE move to 3pm (1σ)" if move_is_0dte else "1-day implied move (1σ; not to expiry)",
             f"±{daily_move:,.2f}" if daily_move is not None else "—",
         )
         cols[2].metric("ATM IV rank", f"{rank:.1f}%" if rank is not None else status)
@@ -501,8 +501,8 @@ def _render_chain_indicators(
         )
     else:
         move_details = (
-            "Daily move: ±spot × ATM IV ÷ √252, a full trading-day 1σ approximation "
-            "in underlying points or dollars."
+            "1-day move: ±spot × ATM IV ÷ √252, a full trading-day 1σ approximation "
+            "in underlying points or dollars, not the move to option expiry."
         )
     st.caption(f"{details} Same DTE, {window}; up to 365 calendar days. {move_details}")
 
