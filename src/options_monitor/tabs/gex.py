@@ -47,12 +47,8 @@ from options_monitor.data.symbol_selector import symbol_selector
 _CHICAGO = ZoneInfo("America/Chicago")
 _GEX_VIEWS = [
     "GEX",
-    "Chains",
     "Gamma Heatmap",
 ]
-_SINGLE_EXPIRY_VIEWS = {
-    "Chains",
-}
 
 
 def _to_chicago_time(ts: pd.Timestamp | date | object) -> object:
@@ -178,7 +174,7 @@ def _load_single_expiry_snapshot_data(
     return single_opts, spot, strike_range, sampled_at, True
 
 
-def _select_single_expiry(symbol: str, today: date) -> str | None:
+def _select_single_expiry(symbol: str, today: date, key: str = "gm_expiry") -> str | None:
     available_exps_desc = sorted(
         list_expirations(symbol) or list_expirations_from_archive(symbol),
         reverse=True,
@@ -194,7 +190,7 @@ def _select_single_expiry(symbol: str, today: date) -> str | None:
             "Single expiry",
             options=exp_options,
             index=default_idx,
-            key="gm_expiry",
+            key=key,
         )
     )
 
@@ -772,17 +768,6 @@ def _render_active_gex_view(
     if active_view == "Gamma Heatmap":
         _render_gamma_heatmap_view(symbol, today, include_0dte, range_pct)
         return
-    if active_view not in _SINGLE_EXPIRY_VIEWS:
-        raise ValueError(f"Unknown GEX view: {active_view}")
-
-    if selected_exp_str is None:
-        st.warning(f"No expirations available for {symbol}.")
-        return
-
-    selected_exp = date.fromisoformat(selected_exp_str)
-    if active_view == "Chains":
-        _render_chains_view(symbol, selected_exp, range_pct)
-        return
     raise ValueError(f"Unknown GEX view: {active_view}")
 
 
@@ -810,6 +795,8 @@ def render_gex_tab() -> None:
         today = date.today()
 
         with col_chart:
+            if st.session_state.get("gm_view") == "Chains":
+                st.session_state["gm_view"] = "GEX"
             active_view = str(
                 st.segmented_control(
                     "GEX View",
@@ -821,12 +808,6 @@ def render_gex_tab() -> None:
                 )
             )
 
-        selected_exp_str: str | None = None
-        if active_view in _SINGLE_EXPIRY_VIEWS:
-            with col_ctrl:
-                st.divider()
-                selected_exp_str = _select_single_expiry(symbol, today)
-
         with col_chart:
             _render_active_gex_view(
                 active_view=active_view,
@@ -834,7 +815,36 @@ def render_gex_tab() -> None:
                 today=today,
                 include_0dte=include_0dte,
                 range_pct=range_pct,
-                selected_exp_str=selected_exp_str,
+                selected_exp_str=None,
             )
+
+    _render()
+
+
+def render_chains_tab() -> None:
+    """Render the single-expiry chains view with independent controls."""
+    st.subheader("Chains")
+
+    @st.fragment(run_every="5m")
+    def _render() -> None:
+        col_ctrl, col_chart = st.columns([1, 3])
+        with col_ctrl:
+            symbol = symbol_selector("chains")
+            range_pct = float(
+                st.slider(
+                    "Strike range (% of spot)",
+                    min_value=1,
+                    max_value=25,
+                    value=5,
+                    step=1,
+                    key="chains_range_pct",
+                )
+            )
+            selected = _select_single_expiry(symbol, date.today(), key="chains_expiry")
+        with col_chart:
+            if selected is None:
+                st.warning(f"No expirations available for {symbol}.")
+            else:
+                _render_chains_view(symbol, date.fromisoformat(selected), range_pct)
 
     _render()

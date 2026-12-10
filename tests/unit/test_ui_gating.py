@@ -463,3 +463,26 @@ def test_cache_settings_router_does_not_render_charts(monkeypatch) -> None:
     app._render_active_dashboard_tab("Settings")
     assert calls == ["settings"]
     assert "Settings" in app._TOP_LEVEL_TABS
+
+
+def test_primary_chains_router_is_independent(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(app, "render_chains_tab", lambda: calls.append("chains"))
+    monkeypatch.setattr(app, "render_gex_tab", lambda: pytest.fail("GEX tab should not render"))
+    app._render_active_dashboard_tab("Chains")
+    assert calls == ["chains"]
+    assert "Chains" in app._TOP_LEVEL_TABS
+    assert "Chains" not in gamma_map._GEX_VIEWS
+
+
+def test_chains_tab_owns_controls_and_dispatches(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(gamma_map.st, "subheader", lambda *args, **kwargs: None)
+    monkeypatch.setattr(gamma_map.st, "fragment", lambda **kwargs: lambda func: func)
+    monkeypatch.setattr(gamma_map.st, "columns", lambda spec: (nullcontext(), nullcontext()))
+    monkeypatch.setattr(gamma_map.st, "slider", lambda *args, **kwargs: 5)
+    monkeypatch.setattr(gamma_map, "symbol_selector", lambda key: calls.append(key) or "SPXW")
+    monkeypatch.setattr(gamma_map, "_select_single_expiry", lambda *args, **kwargs: "2026-12-10")
+    monkeypatch.setattr(gamma_map, "_render_chains_view", lambda *args: calls.append(args))
+    gamma_map.render_chains_tab()
+    assert calls == ["chains", ("SPXW", date(2026, 12, 10), 5.0)]
