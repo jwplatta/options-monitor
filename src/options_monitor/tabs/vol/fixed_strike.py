@@ -9,8 +9,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from tractatus.calc.fixed_strike_vol import build_iv_matrix
-from tractatus.calc.iv_zscore import compute_zscore_matrix
 
+from options_monitor.calc.iv_zscore import compute_zscore_matrix
 from options_monitor.data.fixed_strike_cache import FixedStrikeBucketStore
 from options_monitor.data.fixed_strike_query import aggregate_bucket_stats
 from options_monitor.data.intraday_options import find_latest_snapshots
@@ -27,7 +27,9 @@ def _format_strike(strike: float) -> str:
 
 
 @st.cache_data(ttl=3600, max_entries=10)
-def _load_bucket_stats(symbol: str, lookback_days: int, interval_minutes: int) -> pd.DataFrame:
+def _load_bucket_stats(
+    symbol: str, lookback_days: int, interval_minutes: int, metric: str = "zscore"
+) -> pd.DataFrame:
     """Reuse source-validated historical bucket statistics when available."""
     today = date.today()
     lookback_start = today - timedelta(days=lookback_days)
@@ -38,7 +40,7 @@ def _load_bucket_stats(symbol: str, lookback_days: int, interval_minutes: int) -
         empty.attrs["sample_days"] = 0
         return empty
 
-    with FixedStrikeBucketStore() as store:
+    with FixedStrikeBucketStore(metric=metric) as store:
         cached = store.get(
             symbol, lookback_days, interval_minutes, sources, reader.source_namespace
         )
@@ -49,7 +51,7 @@ def _load_bucket_stats(symbol: str, lookback_days: int, interval_minutes: int) -
 
         with reader.query_connection() as conn:
             stats, sample_days = aggregate_bucket_stats(
-                conn, [source.uri for source in sources], lookback_start, interval_minutes
+                conn, [source.uri for source in sources], lookback_start, interval_minutes, metric
             )
         stats.attrs["sample_days"] = sample_days
         store.put(
@@ -90,6 +92,8 @@ def render_fixed_strike_tab() -> None:
         fsv_interval = int(st.selectbox("Interval (min)", [30, 60], index=1, key="fsv_interval"))
     with c5:
         fsv_include_0dte = st.toggle("Include 0DTE", value=False, key="fsv_include_0dte")
+        metric_label = st.radio("Heatmap", ["IV rank", "Z-score"], horizontal=True)
+        metric = "rank" if metric_label == "IV rank" else "zscore"
         refresh_stats = st.button("Refresh historical stats", key="fsv_refresh_stats")
 
     snapshot_paths = find_latest_snapshots(
@@ -125,12 +129,12 @@ def render_fixed_strike_tab() -> None:
         return
 
     zscore_matrix: pd.DataFrame | None = None
-    with st.spinner("Loading historical data for z-scores…"):
+    with st.spinner(f"Loading historical data for {metric_label}…"):
         if refresh_stats:
-            with FixedStrikeBucketStore() as store:
+            with FixedStrikeBucketStore(metric=metric) as store:
                 store.delete(symbol, fsv_lookback, fsv_interval)
-            _load_bucket_stats.clear(symbol, fsv_lookback, fsv_interval)
-        bucket_stats = _load_bucket_stats(symbol, fsv_lookback, fsv_interval)
+            _load_bucket_stats.clear(symbol, fsv_lookback, fsv_interval, metric)
+        bucket_stats = _load_bucket_stats(symbol, fsv_lookback, fsv_interval, metric)
     if not bucket_stats.empty:
         zscore_matrix = compute_zscore_matrix(
             loaded,
@@ -138,11 +142,13 @@ def render_fixed_strike_tab() -> None:
             spot=spot,
             contract_type=fsv_contract_type,
             now=datetime.now(_CHICAGO),
+            metric=metric,
         )
     _render_fsv_table(
         iv_matrix,
         spot=spot,
         otm_pct=fsv_otm_pct,
+        metric=metric,
         strike_spacing=None if strike_spacing == "All" else int(strike_spacing),
         zscore_matrix=zscore_matrix,
         zscore_sample_days=int(bucket_stats.attrs.get("sample_days", 0)),
@@ -156,6 +162,7 @@ def _render_fsv_table(
     zscore_matrix: pd.DataFrame | None = None,
     zscore_sample_days: int = 0,
     strike_spacing: int | None = None,
+    metric: str = "zscore",
 ) -> None:
     """Render the fixed-strike IV matrix as a scrollable styled dataframe."""
     strikes = np.array(iv_matrix.columns.tolist(), dtype=float)
@@ -205,7 +212,7 @@ def _render_fsv_table(
         z_display = None
 
     if z_display is not None:
-        _render_zscore_legend()
+        _render_zscore_legend(metric)
 
     def _zscore_color(z: float) -> tuple[str, str]:
         z_clamped = max(-3.0, min(3.0, z))
@@ -235,7 +242,7 @@ def _render_fsv_table(
                 else None
             )
             if z is not None:
-                bg, fg = _zscore_color(z)
+                bg, fg = _zscore_color((z - 50) * 3 / 50 if metric == "rank" else z)
                 styles.append(f"background-color: {bg}; color: {fg}")
             elif col_name == nearest_col_name:
                 styles.append("background-color: #1a3a6a; color: #7dd3fc")
@@ -248,10 +255,11 @@ def _render_fsv_table(
     table_height = 38 + n_rows * 28
     st.dataframe(styled, use_container_width=True, height=table_height)
     if zscore_sample_days:
-        st.caption(f"z-scores computed from n={zscore_sample_days} sample days")
+        label = "IV ranks" if metric == "rank" else "z-scores"
+        st.caption(f"{label} computed from n={zscore_sample_days} sample days")
 
 
-def _render_zscore_legend() -> None:
+def _render_zscore_legend(metric: str = "zscore") -> None:
     """Render a compact red→neutral→green gradient legend for z-score coloring."""
     stops = [
         (-3, "#7f0a0a", "#f87171"),
@@ -262,9 +270,13 @@ def _render_zscore_legend() -> None:
         (2, "#055320", "#4ade80"),
         (3, "#05532d", "#4ade80"),
     ]
+
+    def label(z: int) -> str:
+        return f"{(z + 3) * 100 / 6:.0f}%" if metric == "rank" else f"z={z}"
+
     cells = "".join(
         f'<td style="background:{bg};color:{fg};padding:2px 8px;font-size:11px;'
-        f'text-align:center;border:1px solid #333">z={z}</td>'
+        f'text-align:center;border:1px solid #333">{label(z)}</td>'
         for z, bg, fg in stops
     )
     st.markdown(
