@@ -17,12 +17,18 @@ from tractatus.calc.gex import (
 )
 from tractatus.calc.gex_term_structure import compute_gex_term_structure
 
-from options_monitor.calc.risk_reversal import compute_risk_reversal
+from options_monitor.calc.risk_reversal import RiskReversalResult, compute_risk_reversal
+from options_monitor.calc.vol_regime import (
+    atm_straddle_mid,
+    compute_atm_iv,
+    implied_move_for_expiry,
+)
 from options_monitor.charts.gex_aggregate import build_gex_aggregate_chart
 from options_monitor.charts.gex_single import build_gex_single_expiry_chart
 from options_monitor.charts.gex_term_structure import build_gex_term_structure_chart
 from options_monitor.charts.skew_indicators import build_skew_indicators
 from options_monitor.charts.vol_skew import build_vol_skew_chart
+from options_monitor.data.atm_iv_rank import iv_rank, request_rank_history
 from options_monitor.data.intraday_options import (
     find_intraday_updated_at,
     find_latest_snapshots,
@@ -45,12 +51,8 @@ from options_monitor.data.symbol_selector import symbol_selector
 _CHICAGO = ZoneInfo("America/Chicago")
 _GEX_VIEWS = [
     "GEX",
-    "Chains",
     "Gamma Heatmap",
 ]
-_SINGLE_EXPIRY_VIEWS = {
-    "Chains",
-}
 
 
 def _to_chicago_time(ts: pd.Timestamp | date | object) -> object:
@@ -79,11 +81,20 @@ def _show_sample_caption(sampled_at: datetime, is_archive: bool = False) -> None
     st.caption(ts_ct)
 
 
-def _usable_gex_rows(options_df: pd.DataFrame, symbol: str) -> pd.DataFrame:
-    """Keep contracts with Greeks and fields required by both GEX series."""
+def _usable_gex_rows(
+    options_df: pd.DataFrame, symbol: str, deferred_warnings: list[str] | None = None
+) -> pd.DataFrame:
+    """Keep usable contracts, optionally collecting warnings for later display."""
+
+    def warn(message: str) -> None:
+        if deferred_warnings is None:
+            st.warning(message)
+        else:
+            deferred_warnings.append(message)
+
     required = {"strike", "gamma", "volatility", "open_interest", "contract_type"}
     if not required.issubset(options_df.columns):
-        st.warning(f"No valid {symbol} GEX contracts: required chain fields are missing.")
+        warn(f"No valid {symbol} GEX contracts: required chain fields are missing.")
         return options_df.iloc[0:0].copy()
 
     rows = options_df.copy()
@@ -103,12 +114,12 @@ def _usable_gex_rows(options_df: pd.DataFrame, symbol: str) -> pd.DataFrame:
     )
     rows = pd.DataFrame(rows.loc[valid].copy())
     if rows.empty:
-        st.warning(
+        warn(
             f"No valid {symbol} GEX contracts in this sample. "
             "Gamma must be nonnegative, implied volatility and open interest must be positive."
         )
     elif len(rows) < len(options_df):
-        st.warning(
+        warn(
             f"GEX uses {len(rows):,} of {len(options_df):,} {symbol} contracts; "
             "contracts with invalid Greeks or required fields were excluded."
         )
@@ -176,7 +187,7 @@ def _load_single_expiry_snapshot_data(
     return single_opts, spot, strike_range, sampled_at, True
 
 
-def _select_single_expiry(symbol: str, today: date) -> str | None:
+def _select_single_expiry(symbol: str, today: date, key: str = "gm_expiry") -> str | None:
     available_exps_desc = sorted(
         list_expirations(symbol) or list_expirations_from_archive(symbol),
         reverse=True,
@@ -192,7 +203,7 @@ def _select_single_expiry(symbol: str, today: date) -> str | None:
             "Single expiry",
             options=exp_options,
             index=default_idx,
-            key="gm_expiry",
+            key=key,
         )
     )
 
@@ -425,6 +436,90 @@ def _render_gex_history_view(
     st.plotly_chart(fig_agg, use_container_width=True)
 
 
+@st.fragment(run_every="5s")
+def _render_chain_indicators(
+    symbol: str,
+    expiry: date,
+    sampled_at: datetime | None,
+    current_iv: float | None,
+    rr_result: RiskReversalResult | None,
+    spot: float,
+    straddle: float | None,
+    daily_move: float | None,
+    move_is_0dte: bool,
+) -> None:
+    """Render skew and ATM metrics together while rank history loads."""
+    rank = None
+    status = "—"
+    details = "ATM IV or snapshot time unavailable."
+    if sampled_at is not None and current_iv is not None:
+        future = request_rank_history(symbol, sampled_at, expiry)
+        if future is None:
+            details = "Expiry is before the sample date."
+        elif not future.done():
+            status = "Loading…"
+            details = "Loading up to one year of same-DTE history."
+        else:
+            try:
+                observations = future.result()
+                result = iv_rank(current_iv, [value for _, value in observations])
+                if result is not None:
+                    rank = result[0]
+                    details = (
+                        f"{len(observations)} days · {observations[0][0]} to "
+                        f"{observations[-1][0]} · range {result[1]:.2f}–{result[2]:.2f}% "
+                        "(includes current IV)."
+                    )
+                else:
+                    details = "At least two historical days and a nonzero IV range are required."
+            except Exception as exc:
+                details = f"Could not load IV history: {exc}"
+    if rr_result is not None:
+        fig = build_skew_indicators(
+            rr_result,
+            spot=spot,
+            atm_iv=current_iv,
+            atm_iv_rank=rank,
+            daily_move=daily_move,
+            atm_straddle=straddle,
+            move_is_0dte=move_is_0dte,
+            rank_status=status,
+        )
+        st.plotly_chart(fig, width="stretch")
+    else:
+        st.caption("Skew metrics are unavailable for this chain.")
+        cols = st.columns(4)
+        cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else "—")
+        cols[1].metric(
+            "0DTE move to 3pm (1σ)" if move_is_0dte else "Implied move to expiry (1σ)",
+            f"±{daily_move:,.2f}" if daily_move is not None else "—",
+        )
+        cols[2].metric("ATM straddle (mid)", f"{straddle:,.2f}" if straddle is not None else "—")
+        cols[3].metric("ATM IV rank", f"{rank:.1f}%" if rank is not None else status)
+    sample_local = pd.Timestamp(sampled_at) if sampled_at is not None else None
+    if sample_local is not None and sample_local.tzinfo is None:
+        sample_local = sample_local.tz_localize("UTC")
+    dte = (expiry - sample_local.tz_convert(_CHICAGO).date()).days if sample_local else None
+    if dte == 0 and sample_local is not None:
+        local = sample_local.tz_convert(_CHICAGO)
+        start = local.hour * 60 + (local.minute // 30) * 30
+        end = start + 30
+        window = (
+            f"last snapshot {start // 60:02d}:{start % 60:02d}–"
+            f"{(end // 60) % 24:02d}:{end % 60:02d} CT"
+        )
+    else:
+        window = "last snapshot from 08:30–09:30 CT"
+    move_details = (
+        "Move to expiry: ±spot × ATM IV × √(actual time remaining / 365 days), "
+        "assuming 3:00 p.m. Chicago time expiration; unavailable after expiration."
+    )
+    st.caption(
+        f"{details} Same DTE, {window}; up to 365 calendar days. {move_details} "
+        "ATM straddle is the sum of call and put bid/ask midpoints at the ATM strike."
+    )
+
+
 def _render_chains_view(
     symbol: str,
     selected_exp: date,
@@ -438,11 +533,42 @@ def _render_chains_view(
     single_opts, spot, strike_range, sampled_at, is_archive = loaded
     if sampled_at is not None:
         _show_sample_caption(sampled_at, is_archive)
-    gex_opts = _usable_gex_rows(single_opts, symbol)
+    gex_warnings: list[str] = []
+    gex_opts = _usable_gex_rows(single_opts, symbol, deferred_warnings=gex_warnings)
     rr_result = compute_risk_reversal(single_opts)
-    if rr_result is not None:
-        fig_rr = build_skew_indicators(rr_result, spot=spot)
-        st.plotly_chart(fig_rr, use_container_width=True)
+    sample_time = sampled_at
+    if "sampled_at" in single_opts:
+        chain_time = pd.to_datetime(single_opts["sampled_at"], errors="coerce", utc=True).max()
+        if pd.notna(chain_time):
+            sample_time = chain_time.to_pydatetime()
+    atm_data = single_opts.copy()
+    if {"strike", "volatility", "contract_type"}.issubset(atm_data.columns):
+        for column in ("strike", "volatility"):
+            atm_data[column] = pd.to_numeric(atm_data[column], errors="coerce")
+        atm_data = atm_data.loc[
+            np.isfinite(atm_data["strike"])
+            & (atm_data["strike"] > 0)
+            & np.isfinite(atm_data["volatility"])
+            & (atm_data["volatility"] > 0)
+            & atm_data["contract_type"].astype("string").str.upper().isin(["CALL", "PUT"])
+        ].reset_index(drop=True)
+    atm_iv = compute_atm_iv(atm_data, spot)
+
+    straddle = atm_straddle_mid(single_opts, spot)
+    implied_move, move_is_0dte = implied_move_for_expiry(
+        spot, atm_iv, datetime.now(UTC), selected_exp
+    )
+    _render_chain_indicators(
+        symbol,
+        selected_exp,
+        sample_time,
+        atm_iv,
+        rr_result,
+        spot,
+        straddle,
+        implied_move,
+        move_is_0dte,
+    )
 
     if not gex_opts.empty:
         fig_single = build_gex_single_expiry_chart(
@@ -450,8 +576,11 @@ def _render_chains_view(
             spot=spot,
             strike_range=strike_range,
             title=f"{symbol} GEX {selected_exp}",
+            implied_move=implied_move,
         )
         st.plotly_chart(fig_single, use_container_width=True)
+        if implied_move is not None and implied_move > 0:
+            st.caption("Gray lines mark spot ± the implied move shown above.")
 
     chain_view = st.segmented_control(
         "Chain chart",
@@ -500,6 +629,9 @@ def _render_chains_view(
             abs_puts=True,
         )
         st.plotly_chart(fig_delta, use_container_width=True)
+
+    for message in gex_warnings:
+        st.warning(message)
 
 
 def _render_history_view(
@@ -692,22 +824,11 @@ def _render_active_gex_view(
     if active_view == "Gamma Heatmap":
         _render_gamma_heatmap_view(symbol, today, include_0dte, range_pct)
         return
-    if active_view not in _SINGLE_EXPIRY_VIEWS:
-        raise ValueError(f"Unknown GEX view: {active_view}")
-
-    if selected_exp_str is None:
-        st.warning(f"No expirations available for {symbol}.")
-        return
-
-    selected_exp = date.fromisoformat(selected_exp_str)
-    if active_view == "Chains":
-        _render_chains_view(symbol, selected_exp, range_pct)
-        return
     raise ValueError(f"Unknown GEX view: {active_view}")
 
 
 def render_gex_tab() -> None:
-    st.subheader("GEX")
+    st.subheader("Greeks")
 
     @st.fragment(run_every="5m")
     def _render() -> None:
@@ -730,6 +851,8 @@ def render_gex_tab() -> None:
         today = date.today()
 
         with col_chart:
+            if st.session_state.get("gm_view") == "Chains":
+                st.session_state["gm_view"] = "GEX"
             active_view = str(
                 st.segmented_control(
                     "GEX View",
@@ -741,12 +864,6 @@ def render_gex_tab() -> None:
                 )
             )
 
-        selected_exp_str: str | None = None
-        if active_view in _SINGLE_EXPIRY_VIEWS:
-            with col_ctrl:
-                st.divider()
-                selected_exp_str = _select_single_expiry(symbol, today)
-
         with col_chart:
             _render_active_gex_view(
                 active_view=active_view,
@@ -754,7 +871,36 @@ def render_gex_tab() -> None:
                 today=today,
                 include_0dte=include_0dte,
                 range_pct=range_pct,
-                selected_exp_str=selected_exp_str,
+                selected_exp_str=None,
             )
+
+    _render()
+
+
+def render_chains_tab() -> None:
+    """Render the single-expiry chains view with independent controls."""
+    st.subheader("Chains")
+
+    @st.fragment(run_every="5m")
+    def _render() -> None:
+        col_ctrl, col_chart = st.columns([1, 3])
+        with col_ctrl:
+            symbol = symbol_selector("chains")
+            range_pct = float(
+                st.slider(
+                    "Strike range (% of spot)",
+                    min_value=1,
+                    max_value=25,
+                    value=5,
+                    step=1,
+                    key="chains_range_pct",
+                )
+            )
+            selected = _select_single_expiry(symbol, date.today(), key="chains_expiry")
+        with col_chart:
+            if selected is None:
+                st.warning(f"No expirations available for {symbol}.")
+            else:
+                _render_chains_view(symbol, date.fromisoformat(selected), range_pct)
 
     _render()

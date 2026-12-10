@@ -463,3 +463,52 @@ def test_cache_settings_router_does_not_render_charts(monkeypatch) -> None:
     app._render_active_dashboard_tab("Settings")
     assert calls == ["settings"]
     assert "Settings" in app._TOP_LEVEL_TABS
+
+
+def test_primary_chains_router_is_independent(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(app, "render_chains_tab", lambda: calls.append("chains"))
+    monkeypatch.setattr(app, "render_gex_tab", lambda: pytest.fail("GEX tab should not render"))
+    app._render_active_dashboard_tab("Chains")
+    assert calls == ["chains"]
+    assert "Chains" in app._TOP_LEVEL_TABS
+    assert "Chains" not in gamma_map._GEX_VIEWS
+
+
+def test_chains_tab_owns_controls_and_dispatches(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(gamma_map.st, "subheader", lambda *args, **kwargs: None)
+    monkeypatch.setattr(gamma_map.st, "fragment", lambda **kwargs: lambda func: func)
+    monkeypatch.setattr(gamma_map.st, "columns", lambda spec: (nullcontext(), nullcontext()))
+    monkeypatch.setattr(gamma_map.st, "slider", lambda *args, **kwargs: 5)
+    monkeypatch.setattr(gamma_map, "symbol_selector", lambda key: calls.append(key) or "SPXW")
+    monkeypatch.setattr(gamma_map, "_select_single_expiry", lambda *args, **kwargs: "2026-12-10")
+    monkeypatch.setattr(gamma_map, "_render_chains_view", lambda *args: calls.append(args))
+    gamma_map.render_chains_tab()
+    assert calls == ["chains", ("SPXW", date(2026, 12, 10), 5.0)]
+
+
+def test_greeks_primary_tab_routes_to_existing_gex_view(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(app, "render_gex_tab", lambda: calls.append("greeks"))
+    app._render_active_dashboard_tab("Greeks")
+    assert calls == ["greeks"]
+    assert "Greeks" in app._TOP_LEVEL_TABS
+    assert "GEX" not in app._TOP_LEVEL_TABS
+
+
+def test_gex_coverage_warning_can_be_deferred(monkeypatch) -> None:
+    warnings = []
+    monkeypatch.setattr(gamma_map.st, "warning", lambda msg: pytest.fail("warning displayed early"))
+    rows = pd.DataFrame(
+        {
+            "strike": [100, 105],
+            "gamma": [0.02, 0.02],
+            "volatility": [20, 20],
+            "open_interest": [10, 0],
+            "contract_type": ["CALL", "PUT"],
+        }
+    )
+    filtered = gamma_map._usable_gex_rows(rows, "SPXW", deferred_warnings=warnings)
+    assert len(filtered) == 1
+    assert len(warnings) == 1 and "GEX uses 1 of 2 SPXW contracts" in warnings[0]

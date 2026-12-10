@@ -16,20 +16,31 @@ def build_skew_indicators(
     rr: RiskReversalResult,
     spot: float | None = None,
     title: str = "",
+    atm_iv: float | None = None,
+    atm_iv_rank: float | None = None,
+    daily_move: float | None = None,
+    atm_straddle: float | None = None,
+    move_is_0dte: bool = False,
+    rank_status: str = "—",
 ) -> go.Figure:
-    """One-row Plotly indicator figure showing 25-delta risk reversal scalar metrics.
+    """Two-row indicator panel with skew, ATM volatility and daily move.
 
     Tiles (left to right):
       1. Risk Reversal value (sign-colored, number+delta mode)
-      2. 25Δ Call IV  (green, with strike subtitle)
-      3. 25Δ Put IV   (red, with strike subtitle)
+      2. 25Δ Put IV   (red, with strike subtitle)
+      3. 25Δ Call IV  (green, with strike subtitle)
     """
     rr_color = _GREEN if rr.rr > 0.5 else (_RED if rr.rr < -0.5 else _NEUTRAL)
 
     fig = make_subplots(
-        rows=1,
-        cols=3,
-        specs=[[{"type": "indicator"}] * 3],
+        rows=2,
+        cols=12,
+        specs=[
+            [{"type": "indicator", "colspan": 4}, None, None, None] * 3,
+            [{"type": "indicator", "colspan": 3}, None, None] * 4,
+        ],
+        horizontal_spacing=0.005,
+        vertical_spacing=0.24,
     )
 
     # Tile 1: Risk Reversal (number + delta arrow relative to zero)
@@ -51,7 +62,23 @@ def build_skew_indicators(
         col=1,
     )
 
-    # Tile 2: 25D Call IV
+    # Tile 2: 25D Put IV
+    fig.add_trace(
+        go.Indicator(
+            mode="number",
+            value=rr.iv_25d_put,
+            title={
+                "text": (
+                    f"25Δ Put IV<br><span style='font-size:0.75em'>K {rr.strike_25d_put:.0f}</span>"
+                )
+            },
+            number={"suffix": "%", "font": {"color": _RED}, "valueformat": ".2f"},
+        ),
+        row=1,
+        col=5,
+    )
+
+    # Tile 3: 25D Call IV
     fig.add_trace(
         go.Indicator(
             mode="number",
@@ -65,29 +92,64 @@ def build_skew_indicators(
             number={"suffix": "%", "font": {"color": _GREEN}, "valueformat": ".2f"},
         ),
         row=1,
-        col=2,
+        col=9,
     )
 
-    # Tile 3: 25D Put IV
-    fig.add_trace(
-        go.Indicator(
-            mode="number",
-            value=rr.iv_25d_put,
-            title={
-                "text": (
-                    f"25Δ Put IV<br><span style='font-size:0.75em'>K {rr.strike_25d_put:.0f}</span>"
-                )
-            },
-            number={"suffix": "%", "font": {"color": _RED}, "valueformat": ".2f"},
+    for col, label, value, prefix, suffix in (
+        (1, "ATM IV", atm_iv, "", "%"),
+        (
+            4,
+            (
+                "0DTE Move to 3pm<br><span style='font-size:0.75em'>1σ · actual time</span>"
+                if move_is_0dte
+                else "Implied Move to Expiry<br>"
+                "<span style='font-size:0.75em'>1σ · actual time</span>"
+            ),
+            daily_move,
+            "±",
+            "",
         ),
-        row=1,
-        col=3,
-    )
+        (
+            7,
+            "ATM Straddle<br><span style='font-size:0.75em'>bid/ask mids</span>",
+            atm_straddle,
+            "",
+            "",
+        ),
+        (10, "ATM IV Rank", atm_iv_rank, "", "%"),
+    ):
+        fig.add_trace(
+            go.Indicator(
+                mode="number",
+                value=value,
+                title={"text": label},
+                number={
+                    "prefix": prefix,
+                    "suffix": suffix,
+                    "font": {"color": _NEUTRAL},
+                    "valueformat": ".2f",
+                },
+            ),
+            row=2,
+            col=col,
+        )
+        if value is None:
+            domain = fig.data[-1].domain
+            fig.add_annotation(
+                x=(domain.x[0] + domain.x[1]) / 2,
+                y=(domain.y[0] + domain.y[1]) / 2,
+                xref="paper",
+                yref="paper",
+                text=rank_status if col == 10 else "—",
+                showarrow=False,
+                font={"color": _NEUTRAL, "size": 18},
+            )
 
+    fig.update_traces(title_font_size=14, number_font_size=40, selector={"type": "indicator"})
     fig.update_layout(
         template="plotly_dark",
-        height=140,
-        margin={"l": 20, "r": 20, "t": 30, "b": 10},
+        height=330,
+        margin={"l": 20, "r": 20, "t": 60, "b": 15},
         title_text=title,
         title_font_size=11,
     )

@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from datetime import UTC, date, datetime, time
 from typing import NamedTuple
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
+
+from options_monitor.utils import calendar_days_to_expiry
 
 
 class VolRegimePoint(NamedTuple):
@@ -37,6 +41,42 @@ def percentile_rank(
         return None
     count_le = sum(1 for v in vals if v <= current)
     return 100.0 * count_le / len(vals)
+
+
+def implied_daily_move(spot: float, atm_iv: float | None) -> float | None:
+    """Approximate one-trading-day, one-sigma underlying move from annualized IV."""
+    if atm_iv is None or not math.isfinite(spot) or not math.isfinite(atm_iv):
+        return None
+    if spot <= 0 or atm_iv <= 0:
+        return None
+    return spot * (atm_iv / 100) / math.sqrt(252)
+
+
+def implied_move_for_expiry(
+    spot: float, atm_iv: float | None, as_of: datetime | None, expiry: date
+) -> tuple[float | None, bool]:
+    """Return the implied move through expiration using the selected chain IV.
+
+    Assume 15:00 Chicago expiration and scale by actual elapsed calendar time
+    in a 365-day year. At or after expiration no estimate is returned. Naive
+    as-of times are UTC.
+    """
+    daily = implied_daily_move(spot, atm_iv)
+    if as_of is None:
+        return None, False
+    if as_of.tzinfo is None:
+        as_of = as_of.replace(tzinfo=UTC)
+    local = as_of.astimezone(ZoneInfo("America/Chicago"))
+    dte = calendar_days_to_expiry(expiry, local.date())
+    is_0dte = dte == 0
+    if dte < 0 or daily is None:
+        return None, is_0dte
+    close = datetime.combine(expiry, time(15), tzinfo=local.tzinfo)
+    seconds = (close.astimezone(UTC) - as_of.astimezone(UTC)).total_seconds()
+    if seconds <= 0:
+        return None, is_0dte
+    assert atm_iv is not None
+    return spot * (atm_iv / 100) * math.sqrt(seconds / (365 * 24 * 3600)), is_0dte
 
 
 def compute_atm_iv(snapshot: pd.DataFrame, spot: float) -> float | None:
@@ -78,6 +118,42 @@ def compute_atm_iv(snapshot: pd.DataFrame, spot: float) -> float | None:
         ivs.append(float(put_iv.iloc[0]))
 
     return float(np.mean(ivs)) if ivs else None
+
+
+def atm_straddle_mid(snapshot: pd.DataFrame, spot: float) -> float | None:
+    """Sum call and put bid/ask midpoints at the same strike used for ATM IV."""
+    required = {"strike", "volatility", "contract_type", "bid", "ask"}
+    if not required.issubset(snapshot.columns) or not math.isfinite(spot) or spot <= 0:
+        return None
+    frame = snapshot.copy()
+    for column in ("strike", "volatility", "bid", "ask"):
+        frame[column] = pd.to_numeric(frame[column], errors="coerce")
+    frame["contract_type"] = frame["contract_type"].astype("string").str.upper()
+    valid_atm = frame.loc[
+        np.isfinite(frame["strike"])
+        & (frame["strike"] > 0)
+        & np.isfinite(frame["volatility"])
+        & (frame["volatility"] > 0)
+        & frame["contract_type"].isin(["CALL", "PUT"])
+    ].reset_index(drop=True)
+    if valid_atm.empty:
+        return None
+    nearest_index = int(np.argmin((valid_atm["strike"] - spot).abs().to_numpy()))
+    strike = float(valid_atm["strike"].iloc[nearest_index])
+    at_strike = frame.loc[frame["strike"] == strike]
+    mids = []
+    for side in ("CALL", "PUT"):
+        quotes = at_strike.loc[
+            (at_strike["contract_type"] == side)
+            & np.isfinite(at_strike["bid"])
+            & np.isfinite(at_strike["ask"])
+            & (at_strike["bid"] > 0)
+            & (at_strike["ask"] >= at_strike["bid"])
+        ]
+        if quotes.empty:
+            return None
+        mids.append((float(quotes["bid"].iloc[0]) + float(quotes["ask"].iloc[0])) / 2)
+    return sum(mids)
 
 
 def build_vol_regime_row(
