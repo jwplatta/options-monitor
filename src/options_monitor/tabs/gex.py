@@ -445,6 +445,8 @@ def _render_chain_indicators(
     rr_result: RiskReversalResult | None,
     spot: float,
     straddle: float | None,
+    daily_move: float | None,
+    move_is_0dte: bool,
 ) -> None:
     """Render skew and ATM metrics together while rank history loads."""
     rank = None
@@ -472,7 +474,6 @@ def _render_chain_indicators(
                     details = "At least two historical days and a nonzero IV range are required."
             except Exception as exc:
                 details = f"Could not load IV history: {exc}"
-    daily_move, move_is_0dte = implied_move_for_expiry(spot, current_iv, sampled_at, expiry)
     if rr_result is not None:
         fig = build_skew_indicators(
             rr_result,
@@ -490,7 +491,7 @@ def _render_chain_indicators(
         cols = st.columns(4)
         cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else "—")
         cols[1].metric(
-            "0DTE move to 3pm (1σ)" if move_is_0dte else "1-day implied move (1σ; not to expiry)",
+            "0DTE move to 3pm (1σ)" if move_is_0dte else "Implied move to expiry (1σ)",
             f"±{daily_move:,.2f}" if daily_move is not None else "—",
         )
         cols[2].metric("ATM straddle (mid)", f"{straddle:,.2f}" if straddle is not None else "—")
@@ -513,12 +514,12 @@ def _render_chain_indicators(
         move_details = (
             "0DTE move: ±spot × ATM IV ÷ √252 × √(remaining session / 6.5 hours); "
             "assumes 3:00 p.m. CT expiration, capped at a full session before 8:30 a.m. "
-            "Based on the chain sample time; unavailable after expiration."
+            "Based on the current time; unavailable after expiration."
         )
     else:
         move_details = (
-            "1-day move: ±spot × ATM IV ÷ √252, a full trading-day 1σ approximation "
-            "in underlying points or dollars, not the move to option expiry."
+            "Move to expiry: ±spot × ATM IV × √(calendar DTE / 365), counting dates "
+            "from the current Chicago date to expiration (e.g. tomorrow = 1 day)."
         )
     st.caption(
         f"{details} Same DTE, {window}; up to 365 calendar days. {move_details} "
@@ -561,8 +562,20 @@ def _render_chains_view(
     atm_iv = compute_atm_iv(atm_data, spot)
 
     straddle = atm_straddle_mid(single_opts, spot)
-    implied_move, _ = implied_move_for_expiry(spot, atm_iv, sample_time, selected_exp)
-    _render_chain_indicators(symbol, selected_exp, sample_time, atm_iv, rr_result, spot, straddle)
+    implied_move, move_is_0dte = implied_move_for_expiry(
+        spot, atm_iv, datetime.now(UTC), selected_exp
+    )
+    _render_chain_indicators(
+        symbol,
+        selected_exp,
+        sample_time,
+        atm_iv,
+        rr_result,
+        spot,
+        straddle,
+        implied_move,
+        move_is_0dte,
+    )
 
     if not gex_opts.empty:
         fig_single = build_gex_single_expiry_chart(

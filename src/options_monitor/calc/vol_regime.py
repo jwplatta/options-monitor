@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
+from options_monitor.utils import calendar_days_to_expiry
+
 
 class VolRegimePoint(NamedTuple):
     """Single ticker's position on the vol regime scatter."""
@@ -51,25 +53,29 @@ def implied_daily_move(spot: float, atm_iv: float | None) -> float | None:
 
 
 def implied_move_for_expiry(
-    spot: float, atm_iv: float | None, sampled_at: datetime | None, expiry: date
+    spot: float, atm_iv: float | None, as_of: datetime | None, expiry: date
 ) -> tuple[float | None, bool]:
-    """Return the 0DTE remaining-session move or full-day move for later expiries.
+    """Return the implied move through expiration using the selected chain IV.
 
     For 0DTE assume 15:00 Chicago expiration and a 6.5-hour regular session.
     Before the 08:30 open the remaining fraction is capped at one full session;
-    after expiration no estimate is returned. Naive snapshot times are UTC.
+    after expiration no estimate is returned. Naive as-of times are UTC.
     """
     daily = implied_daily_move(spot, atm_iv)
-    if sampled_at is None:
+    if as_of is None:
         return None, False
-    if sampled_at.tzinfo is None:
-        sampled_at = sampled_at.replace(tzinfo=UTC)
-    local = sampled_at.astimezone(ZoneInfo("America/Chicago"))
-    dte = (expiry - local.date()).days
+    if as_of.tzinfo is None:
+        as_of = as_of.replace(tzinfo=UTC)
+    local = as_of.astimezone(ZoneInfo("America/Chicago"))
+    dte = calendar_days_to_expiry(expiry, local.date())
     if dte < 0:
         return None, False
     if dte > 0:
-        return daily, False
+        if daily is None:
+            return None, False
+        # Later expiries use whole calendar days; retain today-to-tomorrow as 1 DTE.
+        assert atm_iv is not None
+        return spot * (atm_iv / 100) * math.sqrt(dte / 365), False
     if daily is None:
         return None, True
     close = datetime.combine(expiry, time(15), tzinfo=local.tzinfo)

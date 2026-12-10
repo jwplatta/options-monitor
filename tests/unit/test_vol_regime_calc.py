@@ -117,7 +117,7 @@ def test_zero_dte_move_scales_with_remaining_session() -> None:
     assert before_open == pytest.approx(daily)
     assert midday == pytest.approx(daily * (2.75 / 6.5) ** 0.5)
     assert at_close is None
-    assert next_day == pytest.approx(daily)
+    assert next_day == pytest.approx(100 * 0.2 / 365**0.5)
     assert implied_move_for_expiry(100, 20, None, expiry) == (None, False)
 
 
@@ -138,3 +138,25 @@ def test_atm_straddle_uses_bid_ask_midpoints_at_atm_iv_strike() -> None:
     assert atm_straddle_mid(chain, 101) is None
     chain.loc[1, "bid"] = 5.0
     assert atm_straddle_mid(chain, 101) is None
+
+
+def test_later_expiries_use_whole_calendar_days_until_expiry() -> None:
+    from datetime import UTC, date, datetime
+
+    from options_monitor.calc.vol_regime import implied_move_for_expiry
+
+    snapshot = datetime(2026, 12, 10, 3, 10, 41, tzinfo=UTC)  # Dec 9 in Chicago
+    for day, dte in [(10, 1), (11, 2), (31, 22)]:
+        move, is_0dte = implied_move_for_expiry(7258.07, 26.205, snapshot, date(2026, 12, day))
+        assert not is_0dte
+        assert move == pytest.approx(7258.07 * 0.26205 * (dte / 365) ** 0.5)
+    assert implied_move_for_expiry(100, 20, snapshot, date(2026, 12, 8)) == (None, False)
+
+
+def test_calendar_days_to_expiry_across_year_boundary() -> None:
+    from datetime import date
+
+    from options_monitor.utils import calendar_days_to_expiry
+
+    assert calendar_days_to_expiry(date(2027, 1, 2), date(2026, 12, 31)) == 2
+    assert calendar_days_to_expiry(date(2026, 12, 30), date(2026, 12, 31)) == -1

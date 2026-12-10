@@ -6,6 +6,11 @@ from datetime import date, datetime
 from pathlib import Path
 
 
+def calendar_days_to_expiry(expiry: date, as_of: date) -> int:
+    """Return calendar days from an as-of date to an option expiry."""
+    return (expiry - as_of).days
+
+
 def downsample_snapshots(
     grouped: dict[date, list[tuple[datetime, Path]]],
     interval_minutes: int,
