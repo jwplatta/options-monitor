@@ -24,8 +24,8 @@ def build_skew_indicators(
 
     Tiles (left to right):
       1. Risk Reversal value (sign-colored, number+delta mode)
-      2. 25Δ Call IV  (green, with strike subtitle)
-      3. 25Δ Put IV   (red, with strike subtitle)
+      2. 25Δ Put IV   (red, with strike subtitle)
+      3. 25Δ Call IV  (green, with strike subtitle)
     """
     rr_color = _GREEN if rr.rr > 0.5 else (_RED if rr.rr < -0.5 else _NEUTRAL)
 
@@ -54,7 +54,23 @@ def build_skew_indicators(
         col=1,
     )
 
-    # Tile 2: 25D Call IV
+    # Tile 2: 25D Put IV
+    fig.add_trace(
+        go.Indicator(
+            mode="number",
+            value=rr.iv_25d_put,
+            title={
+                "text": (
+                    f"25Δ Put IV<br><span style='font-size:0.75em'>K {rr.strike_25d_put:.0f}</span>"
+                )
+            },
+            number={"suffix": "%", "font": {"color": _RED}, "valueformat": ".2f"},
+        ),
+        row=1,
+        col=2,
+    )
+
+    # Tile 3: 25D Call IV
     fig.add_trace(
         go.Indicator(
             mode="number",
@@ -66,22 +82,6 @@ def build_skew_indicators(
                 )
             },
             number={"suffix": "%", "font": {"color": _GREEN}, "valueformat": ".2f"},
-        ),
-        row=1,
-        col=2,
-    )
-
-    # Tile 3: 25D Put IV
-    fig.add_trace(
-        go.Indicator(
-            mode="number",
-            value=rr.iv_25d_put,
-            title={
-                "text": (
-                    f"25Δ Put IV<br><span style='font-size:0.75em'>K {rr.strike_25d_put:.0f}</span>"
-                )
-            },
-            number={"suffix": "%", "font": {"color": _RED}, "valueformat": ".2f"},
         ),
         row=1,
         col=3,
