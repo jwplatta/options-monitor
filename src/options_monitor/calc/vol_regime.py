@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from datetime import UTC, date, datetime, time
 from typing import NamedTuple
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -46,6 +48,36 @@ def implied_daily_move(spot: float, atm_iv: float | None) -> float | None:
     if spot <= 0 or atm_iv <= 0:
         return None
     return spot * (atm_iv / 100) / math.sqrt(252)
+
+
+def implied_move_for_expiry(
+    spot: float, atm_iv: float | None, sampled_at: datetime | None, expiry: date
+) -> tuple[float | None, bool]:
+    """Return the 0DTE remaining-session move or full-day move for later expiries.
+
+    For 0DTE assume 15:00 Chicago expiration and a 6.5-hour regular session.
+    Before the 08:30 open the remaining fraction is capped at one full session;
+    after expiration no estimate is returned. Naive snapshot times are UTC.
+    """
+    daily = implied_daily_move(spot, atm_iv)
+    if sampled_at is None:
+        return None, False
+    if sampled_at.tzinfo is None:
+        sampled_at = sampled_at.replace(tzinfo=UTC)
+    local = sampled_at.astimezone(ZoneInfo("America/Chicago"))
+    dte = (expiry - local.date()).days
+    if dte < 0:
+        return None, False
+    if dte > 0:
+        return daily, False
+    if daily is None:
+        return None, True
+    close = datetime.combine(expiry, time(15), tzinfo=local.tzinfo)
+    seconds = (close - local).total_seconds()
+    if seconds <= 0:
+        return None, True
+    fraction = min(seconds / (6.5 * 3600), 1.0)
+    return daily * math.sqrt(fraction), True
 
 
 def compute_atm_iv(snapshot: pd.DataFrame, spot: float) -> float | None:

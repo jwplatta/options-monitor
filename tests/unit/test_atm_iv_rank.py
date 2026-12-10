@@ -129,3 +129,14 @@ def test_requested_window_depends_on_dte(monkeypatch) -> None:
     atm_iv_rank.request_rank_history("SPXW", sample, date(2026, 12, 1))
     atm_iv_rank.request_rank_history("SPXW", sample, date(2026, 12, 2))
     assert requests == [("SPXW", date(2026, 12, 1), 0, 630), ("SPXW", date(2026, 12, 1), 1, 510)]
+
+
+def test_skew_panel_labels_zero_dte_move_as_remaining_session() -> None:
+    from options_monitor.calc.risk_reversal import RiskReversalResult
+    from options_monitor.charts.skew_indicators import build_skew_indicators
+
+    rr = RiskReversalResult(1.0, 21.0, 20.0, 100.0, 95.0)
+    fig = build_skew_indicators(rr, atm_iv=20, daily_move=0.8, move_is_0dte=True)
+    assert "Move to 3pm" in fig.data[4].title.text
+    assert "remaining session" in fig.data[4].title.text
+    assert fig.data[4].value == pytest.approx(0.8)

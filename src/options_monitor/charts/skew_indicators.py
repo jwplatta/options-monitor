@@ -19,6 +19,7 @@ def build_skew_indicators(
     atm_iv: float | None = None,
     atm_iv_rank: float | None = None,
     daily_move: float | None = None,
+    move_is_0dte: bool = False,
     rank_status: str = "—",
 ) -> go.Figure:
     """Two-row indicator panel with skew, ATM volatility and daily move.
@@ -93,7 +94,12 @@ def build_skew_indicators(
         (1, "ATM IV", atm_iv, "", "%"),
         (
             2,
-            "Implied Daily Move<br><span style='font-size:0.75em'>1σ · √252</span>",
+            (
+                "Implied Move to 3pm<br>"
+                "<span style='font-size:0.75em'>1σ · remaining session</span>"
+                if move_is_0dte
+                else "Implied Daily Move<br><span style='font-size:0.75em'>1σ · √252</span>"
+            ),
             daily_move,
             "±",
             "",

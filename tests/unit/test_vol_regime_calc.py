@@ -91,3 +91,31 @@ def test_implied_daily_move_uses_annual_iv_in_percent() -> None:
     assert implied_daily_move(100, None) is None
     assert implied_daily_move(0, 20) is None
     assert implied_daily_move(100, float("nan")) is None
+
+
+def test_zero_dte_move_scales_with_remaining_session() -> None:
+    from datetime import UTC, date, datetime
+
+    from options_monitor.calc.vol_regime import implied_daily_move, implied_move_for_expiry
+
+    expiry = date(2026, 12, 9)
+    daily = implied_daily_move(100, 20)
+    assert daily is not None
+    at_open, is_0dte = implied_move_for_expiry(
+        100, 20, datetime(2026, 12, 9, 14, 30, tzinfo=UTC), expiry
+    )
+    midday, _ = implied_move_for_expiry(100, 20, datetime(2026, 12, 9, 18, 15, tzinfo=UTC), expiry)
+    before_open, _ = implied_move_for_expiry(
+        100, 20, datetime(2026, 12, 9, 13, 30, tzinfo=UTC), expiry
+    )
+    at_close, _ = implied_move_for_expiry(100, 20, datetime(2026, 12, 9, 21, 0, tzinfo=UTC), expiry)
+    next_day, is_later = implied_move_for_expiry(
+        100, 20, datetime(2026, 12, 9, 18, 15, tzinfo=UTC), date(2026, 12, 10)
+    )
+    assert is_0dte and not is_later
+    assert at_open == pytest.approx(daily)
+    assert before_open == pytest.approx(daily)
+    assert midday == pytest.approx(daily * (2.75 / 6.5) ** 0.5)
+    assert at_close is None
+    assert next_day == pytest.approx(daily)
+    assert implied_move_for_expiry(100, 20, None, expiry) == (None, False)

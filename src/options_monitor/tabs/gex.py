@@ -18,7 +18,7 @@ from tractatus.calc.gex import (
 from tractatus.calc.gex_term_structure import compute_gex_term_structure
 
 from options_monitor.calc.risk_reversal import RiskReversalResult, compute_risk_reversal
-from options_monitor.calc.vol_regime import compute_atm_iv, implied_daily_move
+from options_monitor.calc.vol_regime import compute_atm_iv, implied_move_for_expiry
 from options_monitor.charts.gex_aggregate import build_gex_aggregate_chart
 from options_monitor.charts.gex_single import build_gex_single_expiry_chart
 from options_monitor.charts.gex_term_structure import build_gex_term_structure_chart
@@ -458,7 +458,7 @@ def _render_chain_indicators(
                     details = "At least two historical days and a nonzero IV range are required."
             except Exception as exc:
                 details = f"Could not load IV history: {exc}"
-    daily_move = implied_daily_move(spot, current_iv)
+    daily_move, move_is_0dte = implied_move_for_expiry(spot, current_iv, sampled_at, expiry)
     if rr_result is not None:
         fig = build_skew_indicators(
             rr_result,
@@ -466,6 +466,7 @@ def _render_chain_indicators(
             atm_iv=current_iv,
             atm_iv_rank=rank,
             daily_move=daily_move,
+            move_is_0dte=move_is_0dte,
             rank_status=status,
         )
         st.plotly_chart(fig, width="stretch")
@@ -474,7 +475,8 @@ def _render_chain_indicators(
         cols = st.columns(3)
         cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else "—")
         cols[1].metric(
-            "Implied daily move (1σ)", f"±{daily_move:,.2f}" if daily_move is not None else "—"
+            "Implied move to 3pm (1σ)" if move_is_0dte else "Implied daily move (1σ)",
+            f"±{daily_move:,.2f}" if daily_move is not None else "—",
         )
         cols[2].metric("ATM IV rank", f"{rank:.1f}%" if rank is not None else status)
     sample_local = pd.Timestamp(sampled_at) if sampled_at is not None else None
@@ -491,11 +493,18 @@ def _render_chain_indicators(
         )
     else:
         window = "last snapshot from 08:30–09:30 CT"
-    st.caption(
-        f"{details} Same DTE, {window}; up to 365 calendar days. "
-        "Daily move: ±spot × ATM IV ÷ √252, a full trading-day 1σ approximation "
-        "in underlying points or dollars; not time remaining to expiry."
-    )
+    if move_is_0dte:
+        move_details = (
+            "0DTE move: ±spot × ATM IV ÷ √252 × √(remaining session / 6.5 hours); "
+            "assumes 3:00 p.m. CT expiration, capped at a full session before 8:30 a.m. "
+            "Based on the chain sample time; unavailable after expiration."
+        )
+    else:
+        move_details = (
+            "Daily move: ±spot × ATM IV ÷ √252, a full trading-day 1σ approximation "
+            "in underlying points or dollars."
+        )
+    st.caption(f"{details} Same DTE, {window}; up to 365 calendar days. {move_details}")
 
 
 def _render_chains_view(
