@@ -15,30 +15,15 @@ import pandas as pd
 # distortion from options with minutes left.
 _DTE_EDGES: list[int] = [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 21, 30, 45, 60, 90, 180]
 
-# Signed log-moneyness edges: finer resolution near ATM, coarser in the wings.
-# Negative = ITM for calls / OTM for puts; positive = OTM for calls / ITM for puts.
-# Buckets (from deep ITM to deep OTM):
-#   < -0.05  : ITM >5%
-#   -0.05 – -0.03 : ITM 3–5%
-#   -0.03 – -0.01 : ITM 1–3%
-#   -0.01 – -0.005: ITM 0.5–1%
-#   -0.005 – 0.005: ATM ±0.5%
-#    0.005 –  0.01: OTM 0.5–1%
-#    0.01  –  0.03: OTM 1–3%
-#    0.03  –  0.05: OTM 3–5%
-#   > 0.05        : OTM >5%
-_MONEYNESS_EDGES: list[float] = [
-    -float("inf"),
-    -0.05,
-    -0.03,
-    -0.01,
-    -0.005,
-    0.005,
-    0.01,
-    0.03,
-    0.05,
-    float("inf"),
-]
+# Fixed-width signed log-moneyness bins are scale independent. A width of
+# 0.0025 is roughly 0.25% of spot, with no open-ended wing buckets.
+_MONEYNESS_WIDTH = 0.0025
+
+
+def moneyness_bucket(strike: float, spot: float) -> int:
+    """Return the half-open log-moneyness bin for a positive strike and spot."""
+    return math.floor(math.log(strike / spot) / _MONEYNESS_WIDTH)
+
 
 _CHICAGO = ZoneInfo("America/Chicago")
 # SPXW options expire at 4:00 PM Chicago time. Drop 0DTE samples taken within 3 hours
@@ -61,7 +46,6 @@ def build_bucket_stats(
     frames: list[pd.DataFrame],
     sample_datetimes: list[datetime],
     dte_edges: list[int] = _DTE_EDGES,
-    moneyness_edges: list[float] = _MONEYNESS_EDGES,
 ) -> pd.DataFrame:
     """Compute mean/std of IV per (contract_type, dte_bucket, moneyness_bucket).
 
@@ -70,7 +54,6 @@ def build_bucket_stats(
         sample_datetimes: UTC datetime of each frame's sampled_at (parallel list).
             Used to determine the sample date and to filter 0DTE near-expiry rows.
         dte_edges: Bin edges for days-to-expiration buckets.
-        moneyness_edges: Bin edges for log-moneyness buckets.
 
     Returns:
         DataFrame indexed by (contract_type, dte_bucket, moneyness_bucket) with
@@ -97,6 +80,7 @@ def build_bucket_stats(
         if spot_col.empty:
             continue
         row = row.loc[spot_col.index]
+        row = row[(row["strike"] > 0) & (row["underlying_price"] > 0)].copy()
         row["log_moneyness"] = np.log(row["strike"] / row["underlying_price"])
 
         row["dte_bucket"] = pd.cut(
@@ -106,16 +90,7 @@ def build_bucket_stats(
             right=True,
             include_lowest=True,
         )
-        row["moneyness_bucket"] = pd.cut(
-            row["log_moneyness"],
-            bins=moneyness_edges,
-            labels=[
-                f"{moneyness_edges[i]:.2f}/{moneyness_edges[i + 1]:.2f}"
-                for i in range(len(moneyness_edges) - 1)
-            ],
-            right=True,
-            include_lowest=True,
-        )
+        row["moneyness_bucket"] = np.floor(row["log_moneyness"] / _MONEYNESS_WIDTH).astype(int)
         row["contract_type"] = row["contract_type"].str.upper()
         pieces.append(row[["contract_type", "dte_bucket", "moneyness_bucket", "volatility"]])
 
@@ -143,7 +118,6 @@ def compute_zscore_matrix(
     contract_type: str,
     now: datetime,
     dte_edges: list[int] = _DTE_EDGES,
-    moneyness_edges: list[float] = _MONEYNESS_EDGES,
     metric: str = "zscore",
 ) -> pd.DataFrame:
     """Compute IV z-scores for each (expiry, strike) using bucket stats.
@@ -155,7 +129,6 @@ def compute_zscore_matrix(
         contract_type: "CALL", "PUT", or "OTM".
         now: Current UTC datetime (used to compute DTE and filter near-expiry 0DTE).
         dte_edges: Must match those used in build_bucket_stats().
-        moneyness_edges: Must match those used in build_bucket_stats().
 
     Returns:
         DataFrame with expiry dates as index, strikes as columns, z-scores as values.
@@ -193,9 +166,8 @@ def compute_zscore_matrix(
             strike = float(opt["strike"])
             opt_ct = str(opt["contract_type"]).upper()
 
-            if spot <= 0:
+            if spot <= 0 or strike <= 0:
                 continue
-            log_m = math.log(strike / spot)
 
             dte_bin = pd.cut(
                 [dte],
@@ -204,16 +176,7 @@ def compute_zscore_matrix(
                 include_lowest=True,
                 labels=[f"{dte_edges[i]}-{dte_edges[i + 1]}d" for i in range(len(dte_edges) - 1)],
             )[0]
-            m_bin = pd.cut(
-                [log_m],
-                bins=moneyness_edges,
-                right=True,
-                include_lowest=True,
-                labels=[
-                    f"{moneyness_edges[i]:.2f}/{moneyness_edges[i + 1]:.2f}"
-                    for i in range(len(moneyness_edges) - 1)
-                ],
-            )[0]
+            m_bin = moneyness_bucket(strike, spot)
 
             if pd.isna(dte_bin) or pd.isna(m_bin):  # type: ignore[call-overload]
                 continue
