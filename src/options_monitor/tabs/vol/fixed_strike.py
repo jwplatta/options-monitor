@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -12,8 +13,9 @@ from tractatus.calc.fixed_strike_vol import build_iv_matrix
 
 from options_monitor.calc.iv_zscore import compute_zscore_matrix
 from options_monitor.data.fixed_strike_cache import FixedStrikeBucketStore
+from options_monitor.data.fixed_strike_previous import load_previous_iv, previous_iv_matrix
 from options_monitor.data.fixed_strike_query import aggregate_bucket_stats
-from options_monitor.data.intraday_options import find_latest_snapshots
+from options_monitor.data.intraday_options import find_latest_snapshots, find_series_snapshots
 from options_monitor.data.options import load_options_snapshot
 from options_monitor.data.reader import get_reader
 from options_monitor.data.symbol_selector import symbol_selector
@@ -66,6 +68,57 @@ def _load_bucket_stats(
         return stats
 
 
+def _select_regular_hours_snapshots(
+    entries: list[dict[str, Any]], current_day: date
+) -> dict[date, str]:
+    """Select the latest sample per expiry from 8:30 through 15:00 CT."""
+    selected: dict[date, tuple[datetime, str]] = {}
+    for entry in entries:
+        sampled_at = pd.to_datetime(entry["sampled_at"], utc=True).to_pydatetime()
+        local = sampled_at.astimezone(_CHICAGO)
+        if local.date() != current_day or not time(8, 30) <= local.time() <= time(15, 0):
+            continue
+        expiry = date.fromisoformat(str(entry["expiration_date"]))
+        if expiry not in selected or sampled_at > selected[expiry][0]:
+            selected[expiry] = (sampled_at, str(entry["uri"]))
+    return {expiry: sample[1] for expiry, sample in selected.items()}
+
+
+def _current_window_medians(
+    entries: list[dict[str, Any]], sample_times: tuple[tuple[date, datetime], ...]
+) -> pd.DataFrame:
+    """Median IV per contract in the trailing 15-minute batch window."""
+    ends = dict(sample_times)
+    frames = []
+    for entry in entries:
+        expiry = date.fromisoformat(str(entry["expiration_date"]))
+        end = ends.get(expiry)
+        if end is None:
+            continue
+        sampled_at = pd.to_datetime(entry["sampled_at"], utc=True).to_pydatetime()
+        local = sampled_at.astimezone(_CHICAGO)
+        if not end - timedelta(minutes=15) <= sampled_at <= end or local.time() < time(8, 30):
+            continue
+        try:
+            frame = load_options_snapshot(str(entry["uri"]))
+        except FileNotFoundError:
+            continue
+        if frame.empty:
+            continue
+        rows = frame[["strike", "contract_type", "volatility"]].copy()
+        rows["expiration_date"] = expiry
+        rows["contract_type"] = rows["contract_type"].str.upper()
+        frames.append(rows)
+    if not frames:
+        return pd.DataFrame()
+    result = (
+        pd.concat(frames, ignore_index=True)
+        .groupby(["expiration_date", "strike", "contract_type"], as_index=False)["volatility"]
+        .median()
+    )
+    return cast(pd.DataFrame, result)
+
+
 def render_fixed_strike_tab() -> None:
     """Render the Fixed Strike Vol subtab."""
     symbol = symbol_selector("fixed_strike")
@@ -92,16 +145,25 @@ def render_fixed_strike_tab() -> None:
         fsv_interval = int(st.selectbox("Interval (min)", [30, 60], index=1, key="fsv_interval"))
     with c5:
         fsv_include_0dte = st.toggle("Include 0DTE", value=False, key="fsv_include_0dte")
-        metric_label = st.radio("Heatmap", ["IV rank", "Z-score"], horizontal=True)
-        metric = "rank" if metric_label == "IV rank" else "zscore"
+        metric_label = st.radio(
+            "Heatmap", ["IV rank", "Z-score", "Prior day change"], horizontal=True
+        )
+        metric = {"IV rank": "rank", "Z-score": "zscore", "Prior day change": "change"}[
+            metric_label
+        ]
         refresh_stats = st.button("Refresh historical stats", key="fsv_refresh_stats")
 
-    snapshot_paths = find_latest_snapshots(
-        symbol,
-        start_date=date.today(),
-        days_out=fsv_days_out,
-        include_0dte=fsv_include_0dte,
-    )
+    current_day = datetime.now(_CHICAGO).date()
+    if metric == "change":
+        entries = find_series_snapshots(symbol, current_day, fsv_days_out, fsv_include_0dte)
+        snapshot_paths = _select_regular_hours_snapshots(entries, current_day)
+    else:
+        snapshot_paths = find_latest_snapshots(
+            symbol,
+            start_date=current_day,
+            days_out=fsv_days_out,
+            include_0dte=fsv_include_0dte,
+        )
 
     if not snapshot_paths:
         st.warning(f"No {symbol} snapshots found.")
@@ -129,21 +191,58 @@ def render_fixed_strike_tab() -> None:
         return
 
     zscore_matrix: pd.DataFrame | None = None
-    with st.spinner(f"Loading historical data for {metric_label}…"):
-        if refresh_stats:
-            with FixedStrikeBucketStore(metric=metric) as store:
-                store.delete(symbol, fsv_lookback, fsv_interval)
-            _load_bucket_stats.clear(symbol, fsv_lookback, fsv_interval, metric)
-        bucket_stats = _load_bucket_stats(symbol, fsv_lookback, fsv_interval, metric)
-    if not bucket_stats.empty:
-        zscore_matrix = compute_zscore_matrix(
-            loaded,
-            bucket_stats,
-            spot=spot,
-            contract_type=fsv_contract_type,
-            now=datetime.now(_CHICAGO),
-            metric=metric,
+    sample_days = 0
+    previous_day = None
+    if metric == "change":
+        with st.spinner("Loading previous day IV…"):
+            sample_times = tuple(
+                (expiry, pd.to_datetime(frame["sampled_at"].iloc[0], utc=True).to_pydatetime())
+                for expiry, frame in sorted(loaded.items())
+                if "sampled_at" in frame
+                and not frame.empty
+                and pd.notna(frame["sampled_at"].iloc[0])
+            )
+            previous, previous_day = load_previous_iv(
+                symbol, datetime.now(_CHICAGO).date(), sample_times
+            )
+        current_medians = _current_window_medians(entries, sample_times)
+        current_matrix = previous_iv_matrix(current_medians, fsv_contract_type, spot)
+        previous_matrix = previous_iv_matrix(previous, fsv_contract_type, spot)
+        if not previous_matrix.empty and not current_matrix.empty:
+            zscore_matrix = current_matrix.subtract(previous_matrix)
+        if sample_times:
+            times = [stamp.astimezone(_CHICAGO).strftime("%H:%M:%S") for _, stamp in sample_times]
+            st.caption(
+                f"Latest batch start times: {min(times)}–{max(times)} CT; cells show latest IV."
+            )
+        missing_expiries = sorted(
+            set(dict(sample_times))
+            - set(pd.to_datetime(previous["expiration_date"]).dt.date if not previous.empty else [])
         )
+        if missing_expiries and not previous.empty:
+            st.caption(
+                "No prior-day batches in the comparison window for: "
+                + ", ".join(str(expiry) for expiry in missing_expiries)
+            )
+        if previous.empty:
+            st.caption("No prior-day batches are available in the comparison window.")
+    else:
+        with st.spinner(f"Loading historical data for {metric_label}…"):
+            if refresh_stats:
+                with FixedStrikeBucketStore(metric=metric) as store:
+                    store.delete(symbol, fsv_lookback, fsv_interval)
+                _load_bucket_stats.clear(symbol, fsv_lookback, fsv_interval, metric)
+            bucket_stats = _load_bucket_stats(symbol, fsv_lookback, fsv_interval, metric)
+        sample_days = int(bucket_stats.attrs.get("sample_days", 0))
+        if not bucket_stats.empty:
+            zscore_matrix = compute_zscore_matrix(
+                loaded,
+                bucket_stats,
+                spot=spot,
+                contract_type=fsv_contract_type,
+                now=datetime.now(_CHICAGO),
+                metric=metric,
+            )
     _render_fsv_table(
         iv_matrix,
         spot=spot,
@@ -151,7 +250,8 @@ def render_fixed_strike_tab() -> None:
         metric=metric,
         strike_spacing=None if strike_spacing == "All" else int(strike_spacing),
         zscore_matrix=zscore_matrix,
-        zscore_sample_days=int(bucket_stats.attrs.get("sample_days", 0)),
+        zscore_sample_days=sample_days,
+        previous_day=previous_day,
     )
 
 
@@ -163,6 +263,7 @@ def _render_fsv_table(
     zscore_sample_days: int = 0,
     strike_spacing: int | None = None,
     metric: str = "zscore",
+    previous_day: date | None = None,
 ) -> None:
     """Render the fixed-strike IV matrix as a scrollable styled dataframe."""
     strikes = np.array(iv_matrix.columns.tolist(), dtype=float)
@@ -254,6 +355,13 @@ def _render_fsv_table(
     n_rows = len(iv_filtered)
     table_height = 38 + n_rows * 28
     st.dataframe(styled, use_container_width=True, height=table_height)
+    if metric == "change" and previous_day is not None:
+        st.caption(
+            f"IV change in percentage points: today’s trailing 15-minute median minus "
+            f"the matching batch-time median on {previous_day}. "
+            "Cells show latest IV; "
+            "uncolored means unavailable."
+        )
     if zscore_sample_days:
         label = "IV ranks" if metric == "rank" else "z-scores"
         st.caption(f"{label} computed from n={zscore_sample_days} sample days")
@@ -272,7 +380,9 @@ def _render_zscore_legend(metric: str = "zscore") -> None:
     ]
 
     def label(z: int) -> str:
-        return f"{(z + 3) * 100 / 6:.0f}%" if metric == "rank" else f"z={z}"
+        if metric == "rank":
+            return f"{(z + 3) * 100 / 6:.0f}%"
+        return f"{z:+d} pp" if metric == "change" else f"z={z}"
 
     cells = "".join(
         f'<td style="background:{bg};color:{fg};padding:2px 8px;font-size:11px;'
