@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Show call and put open interest across the full displayed strike range in the Chains chart.
 - Separate 0DTE and 1DTE comparisons in Fixed Strike Vol.
 - Aggregate Fixed Strike historical volatility buckets in bounded DuckDB queries rather than materializing full historical chains in Python.
 - Fixed Fixed Strike Vol historical cache validation for remote Parquet sources and their revisions.
