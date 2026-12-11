@@ -8,7 +8,7 @@ from datetime import date
 import duckdb
 import pandas as pd
 
-from options_monitor.calc.iv_zscore import _DTE_EDGES, _MONEYNESS_EDGES
+from options_monitor.calc.iv_zscore import _DTE_EDGES, _MONEYNESS_WIDTH
 
 
 def _bucket_case(column: str, edges: Sequence[float], suffix: str = "") -> str:
@@ -30,7 +30,7 @@ def aggregate_bucket_stats(
 ) -> tuple[pd.DataFrame, int]:
     """Match the historical sampling and bucket rules without materializing chains in Python."""
     dte_case = _bucket_case("dte", _DTE_EDGES, "d")
-    money_case = _bucket_case("log_moneyness", _MONEYNESS_EDGES)
+    money_case = f"CAST(floor(log_moneyness / {_MONEYNESS_WIDTH}) AS INTEGER)"
     aggregates = (
         "min(volatility) AS iv_min, max(volatility) AS iv_max"
         if metric == "rank"
@@ -56,6 +56,7 @@ def aggregate_bucket_stats(
             FROM sampled
             WHERE strike IS NOT NULL AND volatility IS NOT NULL AND underlying_price IS NOT NULL
               AND expiration_date IS NOT NULL AND contract_type IS NOT NULL
+              AND strike > 0 AND underlying_price > 0
         ), bucketed AS (
             SELECT upper(contract_type) AS contract_type, volatility,
                    {dte_case} AS dte_bucket, {money_case} AS moneyness_bucket

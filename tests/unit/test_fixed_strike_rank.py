@@ -15,7 +15,7 @@ def test_rank_and_dte_buckets(iv, expected):
     tomorrow = date(2026, 10, 16)
     frame = pd.DataFrame({"contract_type": ["CALL"], "strike": [100.0], "volatility": [iv]})
     index = pd.MultiIndex.from_tuples(
-        [("CALL", "-1-0d", "-0.01/0.01"), ("CALL", "0-1d", "-0.01/0.01")],
+        [("CALL", "-1-0d", 0), ("CALL", "0-1d", 0)],
         names=["contract_type", "dte_bucket", "moneyness_bucket"],
     )
     stats = pd.DataFrame(
@@ -36,7 +36,7 @@ def test_rank_and_dte_buckets(iv, expected):
 def test_rank_cache_is_separate(tmp_path):
     source = OptionSource(date(2026, 10, 15), "s3://lake/data", "rev1", 5)
     index = pd.MultiIndex.from_tuples(
-        [("CALL", "0-1d", "-0.01/0.01")], names=["contract_type", "dte_bucket", "moneyness_bucket"]
+        [("CALL", "0-1d", 0)], names=["contract_type", "dte_bucket", "moneyness_bucket"]
     )
     stats = pd.DataFrame({"iv_min": [10.0], "iv_max": [30.0], "count": [3]}, index=index)
     path = tmp_path / "cache.sqlite3"
@@ -55,7 +55,7 @@ def test_rank_missing_when_history_is_insufficient(count, low, high):
     day = date(2026, 10, 15)
     frame = pd.DataFrame({"contract_type": ["CALL"], "strike": [100.0], "volatility": [20.0]})
     index = pd.MultiIndex.from_tuples(
-        [("CALL", "-1-0d", "-0.01/0.01")],
+        [("CALL", "-1-0d", 0)],
         names=["contract_type", "dte_bucket", "moneyness_bucket"],
     )
     stats = pd.DataFrame({"iv_min": [low], "iv_max": [high], "count": [count]}, index=index)
@@ -68,3 +68,13 @@ def test_rank_missing_when_history_is_insufficient(count, low, high):
         metric="rank",
     )
     assert result.empty
+
+
+def test_moneyness_bins_are_relative_and_separate_wing_strikes():
+    from options_monitor.calc.iv_zscore import moneyness_bucket
+
+    spot = 7047.87
+    bins = [moneyness_bucket(strike, spot) for strike in (6700, 6675, 6650)]
+    assert len(set(bins)) == 3
+    assert moneyness_bucket(2000, spot) not in bins
+    assert moneyness_bucket(6700, spot) == moneyness_bucket(670, spot / 10)

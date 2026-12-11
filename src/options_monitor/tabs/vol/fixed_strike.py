@@ -12,7 +12,7 @@ import streamlit as st
 from tractatus.calc.fixed_strike_vol import build_iv_matrix
 
 from options_monitor.calc.iv_zscore import compute_zscore_matrix
-from options_monitor.data.fixed_strike_cache import FixedStrikeBucketStore
+from options_monitor.data.fixed_strike_cache import _CALC_VERSION, FixedStrikeBucketStore
 from options_monitor.data.fixed_strike_previous import load_previous_iv, previous_iv_matrix
 from options_monitor.data.fixed_strike_query import aggregate_bucket_stats
 from options_monitor.data.intraday_options import find_latest_snapshots, find_series_snapshots
@@ -30,9 +30,14 @@ def _format_strike(strike: float) -> str:
 
 @st.cache_data(ttl=3600, max_entries=10)
 def _load_bucket_stats(
-    symbol: str, lookback_days: int, interval_minutes: int, metric: str = "zscore"
+    symbol: str,
+    lookback_days: int,
+    interval_minutes: int,
+    metric: str = "zscore",
+    cache_version: int = _CALC_VERSION,
 ) -> pd.DataFrame:
     """Reuse source-validated historical bucket statistics when available."""
+    del cache_version  # Included in the Streamlit cache key.
     today = date.today()
     lookback_start = today - timedelta(days=lookback_days)
     reader = get_reader()
@@ -231,8 +236,10 @@ def render_fixed_strike_tab() -> None:
             if refresh_stats:
                 with FixedStrikeBucketStore(metric=metric) as store:
                     store.delete(symbol, fsv_lookback, fsv_interval)
-                _load_bucket_stats.clear(symbol, fsv_lookback, fsv_interval, metric)
-            bucket_stats = _load_bucket_stats(symbol, fsv_lookback, fsv_interval, metric)
+                _load_bucket_stats.clear(symbol, fsv_lookback, fsv_interval, metric, _CALC_VERSION)
+            bucket_stats = _load_bucket_stats(
+                symbol, fsv_lookback, fsv_interval, metric, _CALC_VERSION
+            )
         sample_days = int(bucket_stats.attrs.get("sample_days", 0))
         if not bucket_stats.empty:
             zscore_matrix = compute_zscore_matrix(

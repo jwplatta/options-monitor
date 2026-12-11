@@ -61,7 +61,46 @@ def test_aggregation_matches_existing_calculation(tmp_path):
         atol=1e-10,
     )
     assert days == 2
-    assert ("CALL", "-1-0d", "-0.01/0.01") in ranks.index
-    assert ("CALL", "0-1d", "-0.01/0.01") in ranks.index
+    assert ("CALL", "-1-0d", 0) in ranks.index
+    assert ("CALL", "0-1d", 0) in ranks.index
     assert (ranks.iv_min <= ranks.iv_max).all()
     pd.testing.assert_series_equal(ranks["count"].sort_index(), actual["count"].sort_index())
+
+
+def test_rank_keeps_nearby_moneyness_separate_from_far_wing(tmp_path):
+    from options_monitor.calc.iv_zscore import moneyness_bucket
+
+    spot = 7047.87
+    rows = []
+    for strike, iv in [(6650, 31.0), (6675, 30.0), (6700, 29.0), (2000, 383.0)]:
+        for minute in [0, 1, 2]:
+            rows.append(
+                (
+                    pd.Timestamp(f"2026-12-01T15:0{minute}:00Z"),
+                    date(2026, 12, 4),
+                    float(strike),
+                    "PUT",
+                    iv + minute,
+                    spot,
+                )
+            )
+    path = tmp_path / "wing.parquet"
+    pd.DataFrame(
+        rows,
+        columns=[
+            "sampled_at",
+            "expiration_date",
+            "strike",
+            "contract_type",
+            "volatility",
+            "underlying_price",
+        ],
+    ).to_parquet(path)
+    with duckdb.connect() as conn:
+        stats, _ = aggregate_bucket_stats(conn, [str(path)], date(2026, 12, 1), 1, "rank")
+    for strike, iv in [(6650, 31.0), (6675, 30.0), (6700, 29.0)]:
+        bucket = moneyness_bucket(strike, spot)
+        row = stats.loc[("PUT", "2-3d", bucket)]
+        assert row.iv_min == iv
+        assert row.iv_max == iv + 2
+        assert row["count"] == 3
