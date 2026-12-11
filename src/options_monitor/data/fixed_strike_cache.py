@@ -10,7 +10,7 @@ from tractatus.reader import OptionSource
 
 from options_monitor.data.sqlite_cache import connect_cache
 
-_CALC_VERSION = 2
+_CALC_VERSION = 3
 
 
 def _source_stamps(sources: list[OptionSource], namespace: tuple[str, str]) -> list[list[str]]:
