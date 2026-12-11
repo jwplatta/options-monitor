@@ -21,8 +21,11 @@ def build_vol_skew_chart(
     df["K"] = pd.to_numeric(df["strike"], errors="coerce")
     df["value"] = pd.to_numeric(df[value_col], errors="coerce")
     df["oi"] = pd.to_numeric(df["open_interest"], errors="coerce").fillna(0)
-    df = df.dropna(subset=["K", "value", "contract_type"])
+    df = df.dropna(subset=["K", "contract_type"])
     df = df[(df["K"] >= spot - strike_range) & (df["K"] <= spot + strike_range)]
+    calls_oi = df[df["contract_type"].str.upper() == "CALL"].groupby("K")["oi"].sum().sort_index()
+    puts_oi = df[df["contract_type"].str.upper() == "PUT"].groupby("K")["oi"].sum().sort_index()
+    df = df.dropna(subset=["value"])
     if not allow_negative:
         df = df[df["value"] > 0]
 
@@ -43,16 +46,16 @@ def build_vol_skew_chart(
     if abs_puts:
         puts_value = puts_value.abs()
 
-    calls_oi = call_df.groupby("K")["oi"].sum().reindex(calls_value.index, fill_value=0)
-    puts_oi = put_df.groupby("K")["oi"].sum().reindex(puts_value.index, fill_value=0)
-
     all_values = pd.concat([calls_value, puts_value]).dropna()
     if all_values.empty:
-        return go.Figure()
-    raw_min = all_values.min()
-    raw_max = all_values.max()
-    y_min = raw_min * 1.05 if raw_min < 0 else max(0.0, raw_min * 0.95)
-    y_max = raw_max * 0.95 if raw_max < 0 else raw_max * 1.05
+        if calls_oi.empty and puts_oi.empty:
+            return go.Figure()
+        y_min, y_max = 0.0, 1.0
+    else:
+        raw_min = all_values.min()
+        raw_max = all_values.max()
+        y_min = raw_min * 1.05 if raw_min < 0 else max(0.0, raw_min * 0.95)
+        y_max = raw_max * 0.95 if raw_max < 0 else raw_max * 1.05
 
     fig = go.Figure()
 
