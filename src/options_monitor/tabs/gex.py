@@ -538,10 +538,12 @@ def _render_chains_view(
     gex_opts = _usable_gex_rows(single_opts, symbol, deferred_warnings=gex_warnings)
     rr_result = compute_risk_reversal(single_opts)
     sample_time = sampled_at
+    chain_sample_time = None
     if "sampled_at" in single_opts:
         chain_time = pd.to_datetime(single_opts["sampled_at"], errors="coerce", utc=True).max()
         if pd.notna(chain_time):
-            sample_time = chain_time.to_pydatetime()
+            chain_sample_time = chain_time.to_pydatetime()
+            sample_time = chain_sample_time
     atm_data = single_opts.copy()
     if {"strike", "volatility", "contract_type"}.issubset(atm_data.columns):
         for column in ("strike", "volatility"):
@@ -556,9 +558,8 @@ def _render_chains_view(
     atm_iv = compute_atm_iv(atm_data, spot)
 
     straddle = atm_straddle_mid(single_opts, spot)
-    implied_move, move_is_0dte = implied_move_for_expiry(
-        spot, atm_iv, datetime.now(UTC), selected_exp
-    )
+    move_as_of = datetime.now(UTC)
+    implied_move, move_is_0dte = implied_move_for_expiry(spot, atm_iv, move_as_of, selected_exp)
     _render_chain_indicators(
         symbol,
         selected_exp,
@@ -600,7 +601,22 @@ def _render_chains_view(
         )
         st.plotly_chart(fig_single, use_container_width=True)
         if show_live and implied_move is not None and implied_move > 0:
-            st.caption("Gray dotted lines: live implied range to expiration.")
+            calc_time = move_as_of.astimezone(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
+            if chain_sample_time is None:
+                sample_label = "chain batch time unavailable"
+            else:
+                stamp = (
+                    chain_sample_time
+                    if chain_sample_time.tzinfo
+                    else chain_sample_time.replace(tzinfo=UTC)
+                )
+                sample_label = (
+                    f"chain batch started {stamp.astimezone(_CHICAGO):%Y-%m-%d %H:%M:%S} CT"
+                )
+            st.caption(
+                f"Gray dotted lines: live implied range to expiration; {sample_label}; "
+                f"calculated {calc_time} CT."
+            )
         if show_open:
             if opening is None:
                 st.caption("Opening range unavailable: no usable 8:40–8:50 a.m. CT batch.")
