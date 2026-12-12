@@ -82,6 +82,20 @@ def _show_sample_caption(sampled_at: datetime, is_archive: bool = False) -> None
     st.caption(ts_ct)
 
 
+def _chain_quote_time_caption(options_df: pd.DataFrame) -> str:
+    """Describe the provider quote timestamps in the selected chain."""
+    if "quote_at" not in options_df:
+        return "Chain quote times unavailable."
+    timestamps = pd.to_datetime(options_df["quote_at"], errors="coerce", utc=True).dropna()
+    if timestamps.empty:
+        return "Chain quote times unavailable."
+    start = timestamps.min().tz_convert(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
+    end = timestamps.max().tz_convert(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
+    missing = len(options_df) - len(timestamps)
+    note = f"; {missing:,} missing" if missing else ""
+    return f"Chain quote times: {start} – {end} CT{note}."
+
+
 def _usable_gex_rows(
     options_df: pd.DataFrame, symbol: str, deferred_warnings: list[str] | None = None
 ) -> pd.DataFrame:
@@ -532,18 +546,15 @@ def _render_chains_view(
         return
 
     single_opts, spot, strike_range, sampled_at, is_archive = loaded
-    if sampled_at is not None:
-        _show_sample_caption(sampled_at, is_archive)
+    st.caption(_chain_quote_time_caption(single_opts))
     gex_warnings: list[str] = []
     gex_opts = _usable_gex_rows(single_opts, symbol, deferred_warnings=gex_warnings)
     rr_result = compute_risk_reversal(single_opts)
     sample_time = sampled_at
-    chain_sample_time = None
     if "sampled_at" in single_opts:
         chain_time = pd.to_datetime(single_opts["sampled_at"], errors="coerce", utc=True).max()
         if pd.notna(chain_time):
-            chain_sample_time = chain_time.to_pydatetime()
-            sample_time = chain_sample_time
+            sample_time = chain_time.to_pydatetime()
     atm_data = single_opts.copy()
     if {"strike", "volatility", "contract_type"}.issubset(atm_data.columns):
         for column in ("strike", "volatility"):
@@ -601,22 +612,7 @@ def _render_chains_view(
         )
         st.plotly_chart(fig_single, use_container_width=True)
         if show_live and implied_move is not None and implied_move > 0:
-            calc_time = move_as_of.astimezone(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
-            if chain_sample_time is None:
-                sample_label = "chain batch time unavailable"
-            else:
-                stamp = (
-                    chain_sample_time
-                    if chain_sample_time.tzinfo
-                    else chain_sample_time.replace(tzinfo=UTC)
-                )
-                sample_label = (
-                    f"chain batch started {stamp.astimezone(_CHICAGO):%Y-%m-%d %H:%M:%S} CT"
-                )
-            st.caption(
-                f"Gray dotted lines: live implied range to expiration; {sample_label}; "
-                f"calculated {calc_time} CT."
-            )
+            st.caption("Gray dotted lines: live implied range to expiration.")
         if show_open:
             if opening is None:
                 st.caption("Opening range unavailable: no usable 8:40–8:50 a.m. CT batch.")
