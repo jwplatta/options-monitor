@@ -14,6 +14,7 @@ def build_gex_single_expiry_chart(
     strike_range: float = 300.0,
     title: str = "GEX Single Expiry",
     implied_move: float | None = None,
+    opening_bounds: tuple[float, float] | None = None,
 ) -> go.Figure:
     """Grouped bar chart: call GEX (positive) and put GEX (negative) by strike.
 
@@ -73,6 +74,10 @@ def build_gex_single_expiry_chart(
                 line_color="#a0a0a0",
                 line_width=1.5,
             )
+    if opening_bounds is not None:
+        for level in opening_bounds:
+            if math.isfinite(level):
+                fig.add_vline(x=level, line_dash="dash", line_color="#fbbf24", line_width=1.5)
     fig.add_hline(y=0, line_color="white", line_width=0.5)
     fig.update_layout(
         title=title,
