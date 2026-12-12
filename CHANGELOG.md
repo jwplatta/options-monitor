@@ -9,6 +9,7 @@
 - Fixed Fixed Strike Vol historical cache validation for remote Parquet sources and their revisions.
 
 ### Changed
+- Add separately toggleable opening and live implied ranges to the Chains chart.
 - Add prior-day IV change coloring to Fixed Strike Vol using matching 15-minute batch windows.
 - Add an IV rank heatmap to Fixed Strike Vol, with a toggle for z-scores and separate cached statistics.
 - Moved risk-reversal and 25-delta IV interpolation into Options Monitor’s local calculation package; charts, workers, profilers, and tests now share that implementation.
