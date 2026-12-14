@@ -612,21 +612,13 @@ def _render_chains_view(
 
     premarket = None
     if show_premarket and sample_day is not None:
-        # Derive the candle symbol: strip leading "$" from the underlying symbol in the chain.
-        candle_symbol: str | None = None
-        if "underlying_symbol" in single_opts.columns:
-            col = single_opts["underlying_symbol"].dropna()
-            raw = str(col.iloc[0]) if not col.empty else None
-            if raw:
-                candle_symbol = raw.lstrip("$")
-        if candle_symbol:
-            pm_key = (symbol, selected_exp, sample_day, "premarket")
-            pinned_pm = st.session_state.setdefault("_chains_premarket_ranges", {})
-            if pm_key not in pinned_pm:
-                result = load_premarket_range(symbol, selected_exp, sample_day, candle_symbol)
-                if result is not None:
-                    pinned_pm[pm_key] = result
-            premarket = pinned_pm.get(pm_key)
+        pm_key = (symbol, selected_exp, sample_day, "premarket")
+        pinned_pm = st.session_state.setdefault("_chains_premarket_ranges", {})
+        if pm_key not in pinned_pm:
+            result = load_premarket_range(symbol, selected_exp, sample_day)
+            if result is not None:
+                pinned_pm[pm_key] = result
+        premarket = pinned_pm.get(pm_key)
 
     if not gex_opts.empty:
         fig_single = build_gex_single_expiry_chart(
