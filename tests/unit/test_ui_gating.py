@@ -75,8 +75,13 @@ def test_gamma_router_only_invokes_selected_view(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         gamma_map,
-        "_render_gamma_heatmap_view",
-        lambda symbol, today, include_0dte, range_pct: calls.append("heatmap"),
+        "_render_vanna_view",
+        lambda symbol, today, include_0dte, range_pct: calls.append("vanna"),
+    )
+    monkeypatch.setattr(
+        gamma_map,
+        "_render_charm_view",
+        lambda symbol, today, include_0dte, range_pct: calls.append("charm"),
     )
 
     gamma_map._render_active_gex_view(

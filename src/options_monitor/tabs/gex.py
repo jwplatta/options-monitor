@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -15,9 +15,9 @@ from tractatus.calc.gex import (
     net_gex_by_price,
     net_gex_by_strike,
 )
-from tractatus.calc.gex_term_structure import compute_gex_term_structure
 
 from options_monitor.calc.risk_reversal import RiskReversalResult, compute_risk_reversal
+from options_monitor.calc.vanna_charm import net_charm_by_strike, net_vanna_by_strike
 from options_monitor.calc.vol_regime import (
     atm_straddle_mid,
     compute_atm_iv,
@@ -25,8 +25,8 @@ from options_monitor.calc.vol_regime import (
 )
 from options_monitor.charts.gex_aggregate import build_gex_aggregate_chart
 from options_monitor.charts.gex_single import build_gex_single_expiry_chart
-from options_monitor.charts.gex_term_structure import build_gex_term_structure_chart
 from options_monitor.charts.skew_indicators import build_skew_indicators
+from options_monitor.charts.vanna_charm import build_charm_chart, build_vanna_chart
 from options_monitor.charts.vol_skew import build_vol_skew_chart
 from options_monitor.data.atm_iv_rank import iv_rank, request_rank_history
 from options_monitor.data.intraday_options import (
@@ -52,7 +52,8 @@ from options_monitor.data.symbol_selector import symbol_selector
 _CHICAGO = ZoneInfo("America/Chicago")
 _GEX_VIEWS = [
     "GEX",
-    "Gamma Heatmap",
+    "Vanna",
+    "Charm",
 ]
 
 
@@ -798,37 +799,41 @@ def _render_history_view(
     st.plotly_chart(fig_single, use_container_width=True)
 
 
-def _render_gamma_heatmap_view(
+def _get_exercise_style(symbol: str) -> str:
+    """Return 'european' for index options, 'american' for equities and ETFs."""
+    from options_monitor.data.roots import available_root_details
+
+    details = available_root_details()
+    row = details[details["Option root"] == symbol]
+    if row.empty:
+        return "european"
+    asset_class = str(row["Asset class"].iloc[0]).lower()
+    return "european" if asset_class == "index" else "american"
+
+
+def _render_vanna_view(
     symbol: str,
     today: date,
     include_0dte: bool,
     range_pct: float,
 ) -> None:
-    gh_date_range = st.date_input(
-        "Expiration date range",
-        value=(today, today + timedelta(days=10)),
-        key="gm_gh_dates",
+    days_out = int(
+        st.radio(
+            "Aggregate window",
+            options=[5, 10, 20, 30],
+            horizontal=True,
+            key="gm_vanna_days",
+        )
     )
-    gh_normalize = st.toggle(
-        "Relative GEX (per-expiry normalized)",
-        value=False,
-        key="gm_gh_normalize",
-    )
-
-    if isinstance(gh_date_range, tuple) and len(gh_date_range) == 2:
-        gh_start, gh_end = gh_date_range[0], gh_date_range[1]
-    else:
-        gh_start, gh_end = today, today + timedelta(days=10)
-
     loaded = _load_window_snapshot_data(
         symbol=symbol,
-        start_date=gh_start,
-        days_out=(gh_end - gh_start).days,
+        start_date=today,
+        days_out=days_out,
         include_0dte=include_0dte,
         range_pct=range_pct,
     )
     if loaded is None:
-        st.warning(f"No {symbol} snapshots found for selected date range.")
+        st.warning(f"No {symbol} options snapshots found for next {days_out} days.")
         return
 
     all_opts, spot, strike_range, sampled_at, is_archive = loaded
@@ -837,47 +842,83 @@ def _render_gamma_heatmap_view(
     all_opts = _usable_gex_rows(all_opts, symbol)
     if all_opts.empty:
         return
-    gh_key = (symbol, sampled_at, round(spot), strike_range, gh_start, gh_end, len(all_opts))
-    with st.spinner("Computing GEX term structure..."):
-        if st.session_state.get("_gh_key") != gh_key:
-            if is_archive:
-                exp_col = pd.to_datetime(all_opts["expiration_date"]).dt.date
-                gh_frames = {exp: grp for exp, grp in all_opts.groupby(exp_col)}
-            else:
-                exp_col = pd.to_datetime(all_opts["expiration_date"]).dt.date
-                gh_frames = {exp: grp for exp, grp in all_opts.groupby(exp_col)}
-            gh_strikes, gh_expirations, gh_matrix = compute_gex_term_structure(
-                gh_frames, spot=spot, strike_range=strike_range
-            )
-            st.session_state["_gh_key"] = gh_key
-            st.session_state["_gh_strikes"] = gh_strikes
-            st.session_state["_gh_expirations"] = gh_expirations
-            st.session_state["_gh_matrix"] = gh_matrix
-        else:
-            gh_strikes = st.session_state["_gh_strikes"]
-            gh_expirations = st.session_state["_gh_expirations"]
-            gh_matrix = st.session_state["_gh_matrix"]
 
-    gh_y_range: tuple[float, float] | None = None
-    if gh_strikes and len(gh_strikes) >= 2:
-        gh_strike_range = st.select_slider(
-            "Strike range",
-            options=gh_strikes,
-            value=(gh_strikes[0], gh_strikes[-1]),
-            key="gm_gh_strike_range",
+    exercise_style = _get_exercise_style(symbol)
+    with st.spinner("Computing vanna exposure..."):
+        strike_vanna = net_vanna_by_strike(
+            all_opts, spot=spot, strike_range=strike_range, exercise_style=exercise_style
         )
-        gh_y_range = (float(gh_strike_range[0]), float(gh_strike_range[1]))
 
-    fig_gh = build_gex_term_structure_chart(
-        gh_strikes,
-        gh_expirations,
-        gh_matrix,
+    if strike_vanna.empty:
+        st.warning("Vanna exposure could not be computed for the current snapshot.")
+        return
+
+    fig = build_vanna_chart(
+        strike_vanna,
         spot=spot,
-        normalize=gh_normalize,
-        y_range=gh_y_range,
-        title=f"{symbol} GEX Term Structure",
+        title=f"{symbol} Vanna Exposure ({days_out}d)",
     )
-    st.plotly_chart(fig_gh, use_container_width=True)
+    st.plotly_chart(fig, use_container_width=True)
+    if exercise_style == "american":
+        st.caption(
+            "American-style options: vanna uses European Black-Scholes approximation. "
+            "Early exercise, rates, and dividends are not yet modelled."
+        )
+
+
+def _render_charm_view(
+    symbol: str,
+    today: date,
+    include_0dte: bool,
+    range_pct: float,
+) -> None:
+    days_out = int(
+        st.radio(
+            "Aggregate window",
+            options=[5, 10, 20, 30],
+            horizontal=True,
+            key="gm_charm_days",
+        )
+    )
+    loaded = _load_window_snapshot_data(
+        symbol=symbol,
+        start_date=today,
+        days_out=days_out,
+        include_0dte=include_0dte,
+        range_pct=range_pct,
+    )
+    if loaded is None:
+        st.warning(f"No {symbol} options snapshots found for next {days_out} days.")
+        return
+
+    all_opts, spot, strike_range, sampled_at, is_archive = loaded
+    if sampled_at is not None:
+        _show_sample_caption(sampled_at, is_archive)
+    all_opts = _usable_gex_rows(all_opts, symbol)
+    if all_opts.empty:
+        return
+
+    exercise_style = _get_exercise_style(symbol)
+    with st.spinner("Computing charm exposure..."):
+        strike_charm = net_charm_by_strike(
+            all_opts, spot=spot, strike_range=strike_range, exercise_style=exercise_style
+        )
+
+    if strike_charm.empty:
+        st.warning("Charm exposure could not be computed for the current snapshot.")
+        return
+
+    fig = build_charm_chart(
+        strike_charm,
+        spot=spot,
+        title=f"{symbol} Charm Exposure ({days_out}d)",
+    )
+    st.plotly_chart(fig, use_container_width=True)
+    if exercise_style == "american":
+        st.caption(
+            "American-style options: charm uses European Black-Scholes approximation. "
+            "Early exercise, rates, and dividends are not yet modelled."
+        )
 
 
 def _render_active_gex_view(
@@ -891,8 +932,11 @@ def _render_active_gex_view(
     if active_view == "GEX":
         _render_gex_view(symbol, today, include_0dte, range_pct)
         return
-    if active_view == "Gamma Heatmap":
-        _render_gamma_heatmap_view(symbol, today, include_0dte, range_pct)
+    if active_view == "Vanna":
+        _render_vanna_view(symbol, today, include_0dte, range_pct)
+        return
+    if active_view == "Charm":
+        _render_charm_view(symbol, today, include_0dte, range_pct)
         return
     raise ValueError(f"Unknown GEX view: {active_view}")
 
