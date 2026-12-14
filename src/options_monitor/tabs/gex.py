@@ -34,7 +34,7 @@ from options_monitor.data.intraday_options import (
     find_latest_snapshots,
     list_expirations,
 )
-from options_monitor.data.opening_range import load_opening_range
+from options_monitor.data.opening_range import load_opening_range, load_premarket_range
 from options_monitor.data.options import (
     find_historical_snapshot_times,
     list_expirations_for_window_on_date,
@@ -583,16 +583,25 @@ def _render_chains_view(
         move_is_0dte,
     )
 
-    controls = st.columns(2)
+    controls = st.columns(3)
     with controls[0]:
         show_live = st.toggle("Live implied range", value=True, key="chains_live_range")
     with controls[1]:
         show_open = st.toggle("Opening implied range", value=True, key="chains_opening_range")
+    with controls[2]:
+        show_premarket = st.toggle(
+            "Pre-market implied range", value=True, key="chains_premarket_range"
+        )
+
+    local_time = (
+        (sample_time if sample_time.tzinfo else sample_time.replace(tzinfo=UTC))
+        if sample_time is not None
+        else None
+    )
+    sample_day = local_time.astimezone(_CHICAGO).date() if local_time is not None else None
 
     opening = None
-    if show_open and sample_time is not None:
-        local_time = sample_time if sample_time.tzinfo else sample_time.replace(tzinfo=UTC)
-        sample_day = local_time.astimezone(_CHICAGO).date()
+    if show_open and sample_day is not None:
         pin_key = (symbol, selected_exp, sample_day)
         pinned = st.session_state.setdefault("_chains_opening_ranges", {})
         if pin_key not in pinned:
@@ -600,6 +609,24 @@ def _render_chains_view(
             if result is not None:
                 pinned[pin_key] = result
         opening = pinned.get(pin_key)
+
+    premarket = None
+    if show_premarket and sample_day is not None:
+        # Derive the candle symbol: strip leading "$" from the underlying symbol in the chain.
+        candle_symbol: str | None = None
+        if "underlying_symbol" in single_opts.columns:
+            col = single_opts["underlying_symbol"].dropna()
+            raw = str(col.iloc[0]) if not col.empty else None
+            if raw:
+                candle_symbol = raw.lstrip("$")
+        if candle_symbol:
+            pm_key = (symbol, selected_exp, sample_day, "premarket")
+            pinned_pm = st.session_state.setdefault("_chains_premarket_ranges", {})
+            if pm_key not in pinned_pm:
+                result = load_premarket_range(symbol, selected_exp, sample_day, candle_symbol)
+                if result is not None:
+                    pinned_pm[pm_key] = result
+            premarket = pinned_pm.get(pm_key)
 
     if not gex_opts.empty:
         fig_single = build_gex_single_expiry_chart(
@@ -609,6 +636,7 @@ def _render_chains_view(
             title=f"{symbol} GEX {selected_exp}",
             implied_move=implied_move if show_live else None,
             opening_bounds=(opening[0], opening[1]) if opening is not None else None,
+            premarket_bounds=(premarket[0], premarket[1]) if premarket is not None else None,
         )
         st.plotly_chart(fig_single, use_container_width=True)
         if show_live and implied_move is not None and implied_move > 0:
@@ -619,6 +647,18 @@ def _render_chains_view(
             else:
                 stamp = opening[2].astimezone(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
                 st.caption(f"Gold dashed lines: opening implied range; batch started {stamp} CT.")
+        if show_premarket:
+            if premarket is None:
+                st.caption(
+                    "Pre-market range unavailable: "
+                    "no usable 8:10–8:20 a.m. CT batch or prior close."
+                )
+            else:
+                stamp = premarket[2].astimezone(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
+                st.caption(
+                    f"Blue dash-dot lines: pre-market implied range; prior close ± 1σ; "
+                    f"IV from {stamp} CT."
+                )
 
     chain_view = st.segmented_control(
         "Chain chart",
