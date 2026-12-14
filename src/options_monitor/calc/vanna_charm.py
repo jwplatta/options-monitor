@@ -150,17 +150,17 @@ def compute_charm(df: pd.DataFrame) -> pd.Series:
     Requires columns produced by compute_d1_d2: d1, d2, T_years.
     Returns a Series of floats (NaN where inputs are invalid).
 
-    Charm = ∂Delta/∂Time (r=0 approximation).  Negative charm means delta
-    decays toward zero as expiry approaches (standard for OTM options).
-    The sign convention here is: charm is positive when delta is rising with time
-    (ITM calls/puts), negative when falling (OTM).
+    Convention: tomorrow's delta minus today's delta (∂Delta/∂t, calendar time
+    advancing, r=0 approximation).  Negative charm means delta decays toward zero
+    as expiry approaches (standard for OTM options); positive for deep ITM options
+    converging toward ±1.
     """
     d1 = df["d1"].to_numpy(dtype=float)
     d2 = df["d2"].to_numpy(dtype=float)
     T = df["T_years"].to_numpy(dtype=float)
 
     with np.errstate(invalid="ignore", divide="ignore"):
-        result = np.where(T > 0, -norm.pdf(d1) * d2 / (2.0 * T), np.nan)
+        result = np.where(T > 0, norm.pdf(d1) * d2 / (2.0 * T), np.nan)
 
     return pd.Series(result, index=df.index, name="charm")
 
