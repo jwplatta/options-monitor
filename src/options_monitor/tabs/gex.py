@@ -17,7 +17,11 @@ from tractatus.calc.gex import (
 )
 
 from options_monitor.calc.risk_reversal import RiskReversalResult, compute_risk_reversal
-from options_monitor.calc.vanna_charm import net_charm_by_strike, net_vanna_by_strike
+from options_monitor.calc.vanna_charm import (
+    net_charm_by_expiry,
+    net_charm_by_strike,
+    net_vanna_by_strike,
+)
 from options_monitor.calc.vol_regime import (
     atm_straddle_mid,
     compute_atm_iv,
@@ -26,7 +30,11 @@ from options_monitor.calc.vol_regime import (
 from options_monitor.charts.gex_aggregate import build_gex_aggregate_chart
 from options_monitor.charts.gex_single import build_gex_single_expiry_chart
 from options_monitor.charts.skew_indicators import build_skew_indicators
-from options_monitor.charts.vanna_charm import build_charm_chart, build_vanna_chart
+from options_monitor.charts.vanna_charm import (
+    build_charm_chart,
+    build_charm_expiry_chart,
+    build_vanna_chart,
+)
 from options_monitor.charts.vol_skew import build_vol_skew_chart
 from options_monitor.data.atm_iv_rank import iv_rank, request_rank_history
 from options_monitor.data.intraday_options import (
@@ -507,7 +515,7 @@ def _render_chain_indicators(
         cols = st.columns(4)
         cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else " - ")
         cols[1].metric(
-            "0DTE move to 3pm (1 std dev)" if move_is_0dte else "Implied move to expiry (1 std dev)",
+            "0DTE move to 3pm (1 std dev)" if move_is_0dte else "Implied move to expiry (1 std dev)",  # noqa: E501
             f"+/-{daily_move:,.2f}" if daily_move is not None else "n/a",
         )
         cols[2].metric("ATM straddle (mid)", f"{straddle:,.2f}" if straddle is not None else " - ")
@@ -898,21 +906,40 @@ def _render_charm_view(
     if all_opts.empty:
         return
 
+    view = st.radio(
+        "View",
+        options=["By Strike", "By Expiry"],
+        horizontal=True,
+        key="gm_charm_view",
+    )
+
     exercise_style = _get_exercise_style(symbol)
-    with st.spinner("Computing charm exposure..."):
-        strike_charm = net_charm_by_strike(
-            all_opts, spot=spot, strike_range=strike_range, exercise_style=exercise_style
+    if view == "By Expiry":
+        with st.spinner("Computing charm exposure..."):
+            expiry_charm = net_charm_by_expiry(
+                all_opts, spot=spot, strike_range=strike_range, exercise_style=exercise_style
+            )
+        if expiry_charm.empty:
+            st.warning("Charm exposure could not be computed for the current snapshot.")
+            return
+        fig = build_charm_expiry_chart(
+            expiry_charm,
+            title=f"{symbol} Charm Exposure by Expiry ({days_out}d)",
+        )
+    else:
+        with st.spinner("Computing charm exposure..."):
+            strike_charm = net_charm_by_strike(
+                all_opts, spot=spot, strike_range=strike_range, exercise_style=exercise_style
+            )
+        if strike_charm.empty:
+            st.warning("Charm exposure could not be computed for the current snapshot.")
+            return
+        fig = build_charm_chart(
+            strike_charm,
+            spot=spot,
+            title=f"{symbol} Charm Exposure ({days_out}d)",
         )
 
-    if strike_charm.empty:
-        st.warning("Charm exposure could not be computed for the current snapshot.")
-        return
-
-    fig = build_charm_chart(
-        strike_charm,
-        spot=spot,
-        title=f"{symbol} Charm Exposure ({days_out}d)",
-    )
     st.plotly_chart(fig, use_container_width=True)
     if exercise_style == "american":
         st.caption(

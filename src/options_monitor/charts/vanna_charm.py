@@ -80,6 +80,43 @@ def build_vanna_chart(
     )
 
 
+def build_charm_expiry_chart(
+    expiry_charm: pd.DataFrame,
+    title: str = "Charm Exposure by Expiry",
+) -> go.Figure:
+    """Bar chart of aggregate charm exposure by expiration date.
+
+    Args:
+        expiry_charm: DataFrame with columns [expiration_date, net_charm].
+        title: Chart title.
+    """
+    values = expiry_charm["net_charm"]
+    colors = ["green" if v >= 0 else "red" for v in values]
+    labels = expiry_charm["expiration_date"].astype(str)
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Bar(
+            x=labels,
+            y=values,
+            name="Net Charm",
+            marker_color=colors,
+            opacity=0.7,
+        )
+    )
+    fig.add_hline(y=0, line_dash="solid", line_color="white", line_width=0.5)
+    fig.update_layout(
+        title=title,
+        xaxis_title="Expiration Date",
+        yaxis_title="Net Charm Exposure",
+        template="plotly_dark",
+        legend={"orientation": "h", "y": 1.02},
+        margin={"l": 40, "r": 20, "t": 40, "b": 40},
+        bargap=0.2,
+    )
+    return fig
+
+
 def build_charm_chart(
     strike_charm: pd.DataFrame,
     spot: float,

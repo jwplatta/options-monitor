@@ -209,6 +209,48 @@ def net_vanna_by_strike(
     return result
 
 
+def net_charm_by_expiry(
+    opts: pd.DataFrame,
+    spot: float,
+    strike_range: int,
+    exercise_style: str = "european",
+) -> pd.DataFrame:
+    """Aggregate charm exposure by expiration date.
+
+    Exposure = charm x open_interest x multiplier, summed across all strikes
+    within [spot - strike_range, spot + strike_range] for each expiry.
+
+    Returns DataFrame with columns [expiration_date, net_charm], sorted by date.
+    """
+    df = compute_d1_d2(opts, exercise_style=exercise_style)
+    df["_charm"] = compute_charm(df)
+    df["open_interest"] = pd.to_numeric(df["open_interest"], errors="coerce")
+    df["K"] = pd.to_numeric(df["strike"], errors="coerce")
+
+    valid = (
+        df["_charm"].notna()
+        & df["open_interest"].gt(0)
+        & df["K"].notna()
+        & df["K"].between(spot - strike_range, spot + strike_range)
+    )
+    df = df[valid].copy()
+
+    sign = df["contract_type"].str.upper().map({"CALL": 1.0, "PUT": -1.0})
+    df["_exposure"] = df["_charm"] * df["open_interest"] * _MULTIPLIER * sign
+
+    df["expiration_date"] = pd.to_datetime(df["expiration_date"]).dt.date
+
+    result = (
+        df.groupby("expiration_date")["_exposure"]
+        .sum()
+        .reset_index()
+        .rename(columns={"_exposure": "net_charm"})
+        .sort_values("expiration_date")
+        .reset_index(drop=True)
+    )
+    return result
+
+
 def net_charm_by_strike(
     opts: pd.DataFrame,
     spot: float,
