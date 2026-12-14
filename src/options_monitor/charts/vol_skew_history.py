@@ -16,7 +16,7 @@ def build_vol_skew_history_chart(
     symbol: str,
     lookback_days: int,
 ) -> go.Figure:
-    """Plot current IV by strike, with 10th–90th historical IV and median."""
+    """Plot current IV by strike, with 10th-90th historical IV and median."""
     width = strike_range_pct / 100
     grid = np.linspace(-width, width, 121)
     lower, median, upper, counts = historical_band(historical_curves, grid)
@@ -41,7 +41,7 @@ def build_vol_skew_history_chart(
                 fill="tonexty",
                 fillcolor="rgba(31,178,163,0.22)",
                 line={"color": "rgba(31,178,163,0.15)", "width": 1},
-                name="Historical 10th–90th percentile",
+                name="Historical 10th-90th percentile",
                 customdata=counts,
                 hovertemplate=(
                     "Strike %{x:,.0f}<br>90th IV %{y:.2f}%<br>Sessions %{customdata}<extra></extra>"
@@ -78,7 +78,7 @@ def build_vol_skew_history_chart(
         annotation_position="top right",
     )
     fig.update_layout(
-        title=f"{symbol} · 30 DTE skew · {lookback_days}-day history",
+        title=f"{symbol}  -  30 DTE skew  -  {lookback_days}-day history",
         template="plotly_dark",
         height=560,
         font={"color": "#dce5ed"},

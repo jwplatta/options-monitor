@@ -1,13 +1,13 @@
 """Vanna and charm exposure calculations derived from Black-Scholes greeks.
 
-Vanna (∂Delta/∂Vol) and charm (∂Delta/∂Time) are not provided by the Schwab
+Vanna (dDelta/dVol) and charm (dDelta/dTime) are not provided by the Schwab
 data feed and must be derived from the available greeks (delta, IV, time-to-expiry).
 
 Assumptions
 -----------
 - d1 is backed out from delta via the inverse normal CDF, avoiding the need to
   supply a risk-free rate or dividend yield explicitly.
-- d2 = d1 - σ√T, where σ = IV / 100 and T is calendar time in years to 15:00 CT
+- d2 = d1 - sigma*sqrt(T), where sigma = IV / 100 and T is calendar time in years to 15:00 CT
   on the expiration date (consistent with the convention in calc/vol_regime.py).
 - risk-free rate r = 0 (absorbed into the delta-based d1 derivation).
 - No dividend yield (correct for index options; an approximation for equities).
@@ -52,8 +52,8 @@ def _time_to_expiry_years(expiration_date: date, as_of: datetime) -> float:
 def _d1_european(delta: np.ndarray, contract_type: np.ndarray) -> np.ndarray:
     """Back out d1 from delta using the inverse normal CDF (Black-Scholes).
 
-    For calls: delta = N(d1)  →  d1 = N⁻¹(delta)
-    For puts:  delta = N(d1) - 1  →  d1 = N⁻¹(delta + 1)
+    For calls: delta = N(d1)  ->  d1 = N-1(delta)
+    For puts:  delta = N(d1) - 1  ->  d1 = N-1(delta + 1)
     """
     is_put = contract_type == "PUT"
     adjusted = np.where(is_put, delta + 1.0, delta)
@@ -89,8 +89,8 @@ def compute_d1_d2(df: pd.DataFrame, exercise_style: str = "european") -> pd.Data
         Options DataFrame with at least: delta, volatility, expiration_date,
         contract_type columns.
     exercise_style:
-        'european' — Black-Scholes (correct for SPX/SPXW index options).
-        'american' — Stub; currently uses European approximation.  Intended for
+        'european'  -  Black-Scholes (correct for SPX/SPXW index options).
+        'american'  -  Stub; currently uses European approximation.  Intended for
                      future implementation with early-exercise adjustment.
     """
     out = df.copy()
@@ -105,7 +105,7 @@ def compute_d1_d2(df: pd.DataFrame, exercise_style: str = "european") -> pd.Data
     out["sigma"] = out["volatility"] / 100.0
 
     valid = (
-        out["T_years"] > 0
+        (out["T_years"] > 0)
         & out["sigma"].gt(0)
         & out["delta"].notna()
         & out["contract_type"].isin(["CALL", "PUT"])
@@ -131,7 +131,7 @@ def compute_vanna(df: pd.DataFrame) -> pd.Series:
     Requires columns produced by compute_d1_d2: d1, d2, sigma.
     Returns a Series of floats (NaN where inputs are invalid).
 
-    Vanna = ∂Delta/∂Vol = ∂Vega/∂Spot.  A large positive vanna at a strike
+    Vanna = dDelta/dVol = dVega/dSpot.  A large positive vanna at a strike
     means dealer delta increases when IV rises (they must buy the underlying).
     """
     d1 = df["d1"].to_numpy(dtype=float)
@@ -145,22 +145,21 @@ def compute_vanna(df: pd.DataFrame) -> pd.Series:
 
 
 def compute_charm(df: pd.DataFrame) -> pd.Series:
-    """Return per-contract charm: -N'(d1) * d2 / (2 * T).
+    """Return per-contract charm: N'(d1) * d2 / (2 * T * 365).
 
     Requires columns produced by compute_d1_d2: d1, d2, T_years.
     Returns a Series of floats (NaN where inputs are invalid).
 
-    Convention: tomorrow's delta minus today's delta (∂Delta/∂t, calendar time
-    advancing, r=0 approximation).  Negative charm means delta decays toward zero
-    as expiry approaches (standard for OTM options); positive for deep ITM options
-    converging toward ±1.
+    Instantaneous dDelta/dt (calendar time advancing, r=0 approximation), divided
+    by 365 to convert from per-year to per-day units.  Negative charm means delta
+    decreases as expiry approaches; positive charm means delta increases.
     """
     d1 = df["d1"].to_numpy(dtype=float)
     d2 = df["d2"].to_numpy(dtype=float)
     T = df["T_years"].to_numpy(dtype=float)
 
     with np.errstate(invalid="ignore", divide="ignore"):
-        result = np.where(T > 0, norm.pdf(d1) * d2 / (2.0 * T), np.nan)
+        result = np.where(T > 0, norm.pdf(d1) * d2 / (2.0 * T * 365.0), np.nan)
 
     return pd.Series(result, index=df.index, name="charm")
 
@@ -178,7 +177,7 @@ def net_vanna_by_strike(
 ) -> pd.DataFrame:
     """Aggregate vanna exposure by strike.
 
-    Exposure = vanna × open_interest × spot × multiplier.
+    Exposure = vanna x open_interest x spot x multiplier.
 
     Returns DataFrame with columns [strike, net_vanna], filtered to
     [spot - strike_range, spot + strike_range], sorted by strike.
@@ -218,7 +217,7 @@ def net_charm_by_strike(
 ) -> pd.DataFrame:
     """Aggregate charm exposure by strike.
 
-    Exposure = charm × open_interest × multiplier.
+    Exposure = charm x open_interest x multiplier.
 
     Returns DataFrame with columns [strike, net_charm], filtered to
     [spot - strike_range, spot + strike_range], sorted by strike.

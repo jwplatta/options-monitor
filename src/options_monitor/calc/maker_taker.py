@@ -19,7 +19,7 @@ def _to_chicago(ts: datetime) -> datetime:
     return ts.astimezone(_CHICAGO).replace(tzinfo=None)
 
 
-# NOTE: unused — planned feature, not yet wired into any tab
+# NOTE: unused  -  planned feature, not yet wired into any tab
 def compute_maker_taker_flow(
     snapshots: list[tuple[datetime, Path]],
     spot: float,
@@ -137,7 +137,7 @@ def compute_maker_taker_flow(
         combined["_weight"] = combined[weight_col]
     combined["_weighted_flow"] = combined["_sentiment"] * combined["_weight"]
 
-    # Aggregate (bucket_ts, strike) by sum — net pressure per strike per bucket
+    # Aggregate (bucket_ts, strike) by sum  -  net pressure per strike per bucket
     flow_df = combined.groupby(["_ts", "_strike"], as_index=False)["_weighted_flow"].sum()
 
     if flow_df.empty:

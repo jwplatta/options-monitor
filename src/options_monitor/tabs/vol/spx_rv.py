@@ -69,7 +69,7 @@ def render_spx_rv_tab() -> None:
         fast_days=rv_fast_days,
         slow_days=rv_slow_days,
         freq=str(freq_rv),
-        title=f"SPX RV Acceleration — {rv_fast_days}d vs {rv_slow_days}d",
+        title=f"SPX RV Acceleration  -  {rv_fast_days}d vs {rv_slow_days}d",
     )
     start_trim_rv = pd.Timestamp(start_rv, tz="UTC")
     if str(freq_rv) in {"1min", "5min", "30min"}:
@@ -97,7 +97,7 @@ def render_spx_rv_tab() -> None:
                 m_window=vov_m,
                 freq=str(vov_freq),
                 display_start=date.fromisoformat(str(start_rv)),
-                title=f"SPX Vol-of-Vol ({vov_freq}) — σ(N={vov_n}) · VoV(M={vov_m})",
+                title=f"SPX Vol-of-Vol ({vov_freq}) - std_dev(N={vov_n}) VoV(M={vov_m})",
             )
             st.plotly_chart(vov_fig, use_container_width=True)
     except FileNotFoundError:

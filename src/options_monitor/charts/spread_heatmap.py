@@ -1,4 +1,4 @@
-"""Intraday spread z-score heatmap: strike × time matrix colored by bid-ask spread anomaly."""
+"""Intraday spread z-score heatmap: strike x time matrix colored by bid-ask spread anomaly."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ _COLORSCALE = [
 ]
 
 
-# NOTE: unused — planned feature, not yet wired into any tab
+# NOTE: unused  -  planned feature, not yet wired into any tab
 def build_spread_heatmap_chart(
     strikes: list[float],
     timestamps: list[datetime],

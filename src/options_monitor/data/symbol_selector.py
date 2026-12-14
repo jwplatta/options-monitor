@@ -15,5 +15,5 @@ def symbol_selector(chart_id: str) -> str:
     options = list(dict.fromkeys([current, *roots]))
     selected = str(st.selectbox("Symbol", options, index=options.index(current), key=key))
     if not loaded:
-        st.caption("Loading symbols…")
+        st.caption("Loading symbols...")
     return selected

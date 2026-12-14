@@ -78,7 +78,7 @@ def render_oi_tab() -> None:
         ).upper()
     with c3:
         oi_otm_pct = float(
-            st.selectbox("Strike Range (±% OTM)", [2, 5, 10, 15], index=1, key="oi_otm_pct")
+            st.selectbox("Strike Range (+/-% OTM)", [2, 5, 10, 15], index=1, key="oi_otm_pct")
         )
     with c4:
         oi_lookback = int(
@@ -116,7 +116,7 @@ def render_oi_tab() -> None:
         if spot:
             st.metric("Spot (SPXW)", f"{spot:,.2f}")
 
-    with st.spinner("Calculating daily open-interest changes…"):
+    with st.spinner("Calculating daily open-interest changes..."):
         hist_frames, hist_datetimes = _load_oi_historical_frames(symbol, oi_lookback)
 
     previous_samples = [
@@ -223,7 +223,7 @@ def _render_oi_table(
         st.caption("Heatmap colors show the z-score of daily OI change versus similar contracts.")
     if current_sample_date is not None and previous_sample_date is not None:
         st.caption(
-            f"Daily OI change: {previous_sample_date} → {current_sample_date}. "
+            f"Daily OI change: {previous_sample_date} -> {current_sample_date}. "
             "Cells show the change in open-interest contracts."
         )
 
@@ -273,7 +273,7 @@ def _render_oi_table(
 
 
 def _render_zscore_legend() -> None:
-    """Render a compact red→neutral→green gradient legend for z-score coloring."""
+    """Render a compact red->neutral->green gradient legend for z-score coloring."""
     # TODO: extract to shared zscore style helper
     stops = [
         (-3, "#7f0a0a", "#f87171"),

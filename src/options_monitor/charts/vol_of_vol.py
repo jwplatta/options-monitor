@@ -1,4 +1,4 @@
-"""Vol-of-Vol chart: VoV and vol change (Δσ)."""
+"""Vol-of-Vol chart: VoV and vol change (dVol)."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def build_vol_of_vol_chart(
     display_start: date | None = None,
     title: str = "SPX Vol-of-Vol",
 ) -> go.Figure:
-    """Two-panel chart: VoV (top) and Δσ filled areas (bottom).
+    """Two-panel chart: VoV (top) and dVol filled areas (bottom).
 
     Pass the full candle history (including warmup bars) via `candles`.
     Set `display_start` to trim what is plotted after rolling values are warmed up.
@@ -95,7 +95,7 @@ def build_vol_of_vol_chart(
         vertical_spacing=0.04,
     )
 
-    # ── Row 1: VoV ────────────────────────────────────────────────────────────
+    # -- Row 1: VoV ------------------------------------------------------------
     fig.add_trace(
         go.Scatter(
             x=x,
@@ -109,12 +109,12 @@ def build_vol_of_vol_chart(
         col=1,
     )
 
-    # ── Row 2: Δσ filled areas ────────────────────────────────────────────────
+    # -- Row 2: dVol filled areas ------------------------------------------------
     fig.add_trace(
         go.Scatter(
             x=x,
             y=pos_delta,
-            name="Δσ ↑ (vol rising)",
+            name="dVol up (vol rising)",
             fill="tozeroy",
             line={"width": 0},
             fillcolor="rgba(220, 60, 60, 0.55)",
@@ -128,7 +128,7 @@ def build_vol_of_vol_chart(
         go.Scatter(
             x=x,
             y=neg_delta,
-            name="Δσ ↓ (vol falling)",
+            name="dVol down (vol falling)",
             fill="tozeroy",
             line={"width": 0},
             fillcolor="rgba(40, 180, 120, 0.55)",
@@ -146,7 +146,7 @@ def build_vol_of_vol_chart(
         margin={"l": 40, "r": 40, "t": 40, "b": 40},
     )
     fig.update_yaxes(title_text="VoV", row=1, col=1)
-    fig.update_yaxes(title_text="Δσ", row=2, col=1)
+    fig.update_yaxes(title_text="dVol", row=2, col=1)
     fig.update_xaxes(title_text="Date/Time", row=2, col=1)
 
     if intraday:

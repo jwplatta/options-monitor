@@ -30,8 +30,8 @@ def build_rv_acceleration_chart(
 ) -> go.Figure:
     """Two-pane chart: log returns + fast/slow RV (top) + spread bar (bottom).
 
-    Spread > 0 (fast RV > slow RV) → volatility clustering / regime unstable.
-    Spread < 0 → vol decelerating / regime stabilizing.
+    Spread > 0 (fast RV > slow RV) -> volatility clustering / regime unstable.
+    Spread < 0 -> vol decelerating / regime stabilizing.
     """
     bars_per_day = _BARS_PER_DAY.get(freq, 1)
     ann_factor = bars_per_day * 252
@@ -69,7 +69,7 @@ def build_rv_acceleration_chart(
         vertical_spacing=0.04,
     )
 
-    # ── Row 1: SPX price (left) + slow/fast RV lines (right) ────────────────
+    # -- Row 1: SPX price (left) + slow/fast RV lines (right) ----------------
     fig.add_trace(
         go.Scatter(
             x=x,
@@ -110,12 +110,12 @@ def build_rv_acceleration_chart(
         secondary_y=True,
     )
 
-    # ── Row 2: spread bars (fast − slow) ─────────────────────────────────────
+    # -- Row 2: spread bars (fast - slow) -------------------------------------
     fig.add_trace(
         go.Bar(
             x=x,
             y=spread,
-            name=f"Spread ({fast_days}d − {slow_days}d)",
+            name=f"Spread ({fast_days}d - {slow_days}d)",
             marker_color=spread_colors,
             text=hover_labels,
             hovertemplate=sp_hover,

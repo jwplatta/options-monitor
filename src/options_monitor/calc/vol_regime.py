@@ -17,8 +17,8 @@ from options_monitor.utils import calendar_days_to_expiry
 class VolRegimePoint(NamedTuple):
     """Single ticker's position on the vol regime scatter."""
 
-    iv_rank: float  # 0–100 percentile
-    rr_rank: float  # 0–100 percentile
+    iv_rank: float  # 0-100 percentile
+    rr_rank: float  # 0-100 percentile
     current_iv: float
     current_rr: float
     iv_mean: float
@@ -30,9 +30,9 @@ def percentile_rank(
     history: Sequence[float],
     min_obs: int = 3,
 ) -> float | None:
-    """Percentile rank (0–100) of *current* within *history*.
+    """Percentile rank (0-100) of *current* within *history*.
 
-    Returns the percentage of historical values that are ≤ current.
+    Returns the percentage of historical values that are <= current.
     0 = current is at the historical minimum, 100 = at or above the max.
     Returns None when there are fewer than *min_obs* finite observations.
     """

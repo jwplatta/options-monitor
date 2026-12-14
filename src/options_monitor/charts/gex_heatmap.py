@@ -48,7 +48,7 @@ def compute_gex_history(
     from figure construction means the slider can rebuild the figure instantly
     without re-running the pandas work.
     """
-    # Pass 1: rank strikes by average |gamma × OI|
+    # Pass 1: rank strikes by average |gamma x OI|
     gex_mag_accum: dict[float, list[float]] = {}
     for _, path in snapshots:
         df = _load_and_prep(path, spot, strike_range)
@@ -78,7 +78,7 @@ def compute_gex_history(
         time_series[ts] = {float(k): float(v) for k, v in df.groupby("K")["gex"].sum().items()}  # type: ignore[arg-type]
 
     utc_timestamps = sorted(time_series.keys())
-    # Convert naive UTC → naive CST/CDT (strips tz after conversion for Streamlit compat)
+    # Convert naive UTC -> naive CST/CDT (strips tz after conversion for Streamlit compat)
     timestamps = [
         ts.replace(tzinfo=UTC).astimezone(_CHICAGO).replace(tzinfo=None) for ts in utc_timestamps
     ]
@@ -86,7 +86,7 @@ def compute_gex_history(
     return top_strikes, timestamps, matrix
 
 
-# NOTE: unused — superseded by the GEX bar chart in the GEX tab
+# NOTE: unused  -  superseded by the GEX bar chart in the GEX tab
 def build_gex_heatmap_chart(
     top_strikes: list[float],
     timestamps: list[datetime],
@@ -95,7 +95,7 @@ def build_gex_heatmap_chart(
     title: str = "GEX Heatmap",
     x_range: tuple[datetime, datetime] | None = None,
 ) -> go.Figure:
-    """Build contour figure from precomputed matrix. Fast — no data loading or pandas work.
+    """Build contour figure from precomputed matrix. Fast  -  no data loading or pandas work.
 
     x_range: optional (start, end) to restrict the visible x-axis window.
     """

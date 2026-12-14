@@ -21,7 +21,7 @@ _CHICAGO = ZoneInfo("America/Chicago")
 def atm_term_points(
     frames: dict[date, pd.DataFrame], anchor: date, max_dte: int | None = 30
 ) -> pd.DataFrame:
-    """Return the valid nearest-spot ATM IV for each expiry in the 0–30d window."""
+    """Return the valid nearest-spot ATM IV for each expiry in the 0-30d window."""
     rows: list[dict[str, object]] = []
     for expiry, frame in sorted(frames.items()):
         dte = (expiry - anchor).days
@@ -157,7 +157,7 @@ def render_atm_history(symbol: str, frames: dict[date, pd.DataFrame]) -> None:
         key="atm_term_fixed_strike",
     )
     today = datetime.now(_CHICAGO).date()
-    with st.spinner("Loading 30 days of option-chain history…"):
+    with st.spinner("Loading 30 days of option-chain history..."):
         history = load_history(symbol, today, strike, target)
     # For 0DTE use the first indexed sample if today has not yet been archived.
     if target == 0 and not (history["date"] == today).any():
@@ -220,7 +220,7 @@ def render_atm_history(symbol: str, frames: dict[date, pd.DataFrame]) -> None:
                 x=history["date"],
                 y=history["fixed_iv"] - history["atm_iv"],
                 mode="lines+markers",
-                name=f"IV at {strike:g} − ATM IV",
+                name=f"IV at {strike:g} - ATM IV",
                 yaxis="y2",
                 line={"color": "#00cc96"},
                 customdata=custom,
@@ -233,7 +233,7 @@ def render_atm_history(symbol: str, frames: dict[date, pd.DataFrame]) -> None:
             x=history["date"],
             y=history["put_spread"],
             mode="lines+markers",
-            name="25Δ put IV − ATM IV",
+            name="25D put IV - ATM IV",
             line={"color": "#ef553b"},
             yaxis="y2",
             customdata=custom,
@@ -262,7 +262,7 @@ def render_atm_history(symbol: str, frames: dict[date, pd.DataFrame]) -> None:
             else "0DTE uses the same-day expiry and first chain sample on the date; "
             "it is not interpolated. "
         )
-        + "25Δ put IV is interpolated in delta before maturity interpolation; fixed-strike IV "
+        + "25D put IV is interpolated in delta before maturity interpolation; fixed-strike IV "
         "uses the exact strike and is shown minus ATM IV. Missing brackets or strikes "
         "produce gaps. Archived expiry "
         "snapshots are the latest available for each expiry and may have different timestamps."

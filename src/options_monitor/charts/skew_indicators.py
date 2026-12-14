@@ -21,14 +21,14 @@ def build_skew_indicators(
     daily_move: float | None = None,
     atm_straddle: float | None = None,
     move_is_0dte: bool = False,
-    rank_status: str = "—",
+    rank_status: str = " - ",
 ) -> go.Figure:
     """Two-row indicator panel with skew, ATM volatility and daily move.
 
     Tiles (left to right):
       1. Risk Reversal value (sign-colored, number+delta mode)
-      2. 25Δ Put IV   (red, with strike subtitle)
-      3. 25Δ Call IV  (green, with strike subtitle)
+      2. 25D Put IV   (red, with strike subtitle)
+      3. 25D Call IV  (green, with strike subtitle)
     """
     rr_color = _GREEN if rr.rr > 0.5 else (_RED if rr.rr < -0.5 else _NEUTRAL)
 
@@ -69,7 +69,7 @@ def build_skew_indicators(
             value=rr.iv_25d_put,
             title={
                 "text": (
-                    f"25Δ Put IV<br><span style='font-size:0.75em'>K {rr.strike_25d_put:.0f}</span>"
+                    f"25D Put IV<br><span style='font-size:0.75em'>K {rr.strike_25d_put:.0f}</span>"
                 )
             },
             number={"suffix": "%", "font": {"color": _RED}, "valueformat": ".2f"},
@@ -85,7 +85,7 @@ def build_skew_indicators(
             value=rr.iv_25d_call,
             title={
                 "text": (
-                    f"25Δ Call IV<br>"
+                    f"25D Call IV<br>"
                     f"<span style='font-size:0.75em'>K {rr.strike_25d_call:.0f}</span>"
                 )
             },
@@ -100,13 +100,13 @@ def build_skew_indicators(
         (
             4,
             (
-                "0DTE Move to 3pm<br><span style='font-size:0.75em'>1σ · actual time</span>"
+                "0DTE Move to 3pm<br><span style='font-size:0.75em'>1 std dev  -  actual time</span>"
                 if move_is_0dte
                 else "Implied Move to Expiry<br>"
-                "<span style='font-size:0.75em'>1σ · actual time</span>"
+                "<span style='font-size:0.75em'>1 std dev  -  actual time</span>"
             ),
             daily_move,
-            "±",
+            "+/-",
             "",
         ),
         (
@@ -140,7 +140,7 @@ def build_skew_indicators(
                 y=(domain.y[0] + domain.y[1]) / 2,
                 xref="paper",
                 yref="paper",
-                text=rank_status if col == 10 else "—",
+                text=rank_status if col == 10 else " - ",
                 showarrow=False,
                 font={"color": _NEUTRAL, "size": 18},
             )

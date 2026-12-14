@@ -184,7 +184,7 @@ def _compute_vol_regime_data(
         # recent archived date (handles weekends / holidays gracefully).
         current_date = hist_dates[-1] if hist_dates else today
 
-        # Try live intraday first — if available it's fresher
+        # Try live intraday first  -  if available it's fresher
         current_expiry_df: pd.DataFrame | None = None
         expiry: date | None = None
         try:
@@ -229,7 +229,7 @@ def _compute_vol_regime_data(
             current_date = hist_dates[-1]
             if current_date < today - timedelta(days=3):
                 continue
-            # We need an expiry — scan the archived parquet for available ones
+            # We need an expiry  -  scan the archived parquet for available ones
             expiry = _pick_expiry_from_parquet(
                 symbol,
                 current_date,
@@ -331,7 +331,7 @@ def render_vol_regime_tab() -> None:
             help="Select tickers to plot on the vol regime chart",
         )
         if not roots_loaded:
-            st.caption("Loading symbols…")
+            st.caption("Loading symbols...")
     with c2:
         target_dte = int(
             st.selectbox("Target DTE", _TARGET_DTE_OPTIONS, index=2, key="vol_regime_dte") or 30
@@ -380,12 +380,12 @@ def render_vol_regime_tab() -> None:
 
     fig = build_vol_regime_chart(data)
     fig.update_layout(
-        title=f"Vol regime percentiles · {target_dte} DTE target · {lookback} day lookback",
+        title=f"Vol regime percentiles  -  {target_dte} DTE target  -  {lookback} day lookback",
         margin={"l": 60, "r": 60, "t": 70, "b": 60},
     )
     st.plotly_chart(fig, use_container_width=True)
     st.caption(
-        "RR = 25Δ call IV − 25Δ put IV. Today's chain is compared with each symbol's "
+        "RR = 25D call IV - 25D put IV. Today's chain is compared with each symbol's "
         "first sample after 10:30 ET and last sample on each compacted day at a similar DTE; "
         "a low RR percentile does not predict direction. Hover the quadrant labels for "
         "trade ideas."
@@ -430,9 +430,9 @@ def _render_data_table(
             table.round(2).rename(
                 columns={
                     "iv_rank": "ATM IV percentile",
-                    "rr_rank": "25Δ RR percentile",
+                    "rr_rank": "25D RR percentile",
                     "current_iv": "ATM IV (%)",
-                    "current_rr": "25Δ RR (pp)",
+                    "current_rr": "25D RR (pp)",
                     "sample_date": "Sample date",
                     "expiration_date": "Expiration",
                     "actual_dte": "Actual DTE",

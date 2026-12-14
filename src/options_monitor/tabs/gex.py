@@ -94,7 +94,7 @@ def _chain_quote_time_caption(options_df: pd.DataFrame) -> str:
     end = timestamps.max().tz_convert(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
     missing = len(options_df) - len(timestamps)
     note = f"; {missing:,} missing" if missing else ""
-    return f"Chain quote times: {start} – {end} CT{note}."
+    return f"Chain quote times: {start} - {end} CT{note}."
 
 
 def _usable_gex_rows(
@@ -466,14 +466,14 @@ def _render_chain_indicators(
 ) -> None:
     """Render skew and ATM metrics together while rank history loads."""
     rank = None
-    status = "—"
+    status = " - "
     details = "ATM IV or snapshot time unavailable."
     if sampled_at is not None and current_iv is not None:
         future = request_rank_history(symbol, sampled_at, expiry)
         if future is None:
             details = "Expiry is before the sample date."
         elif not future.done():
-            status = "Loading…"
+            status = "Loading..."
             details = "Loading up to one year of same-DTE history."
         else:
             try:
@@ -482,8 +482,8 @@ def _render_chain_indicators(
                 if result is not None:
                     rank = result[0]
                     details = (
-                        f"{len(observations)} days · {observations[0][0]} to "
-                        f"{observations[-1][0]} · range {result[1]:.2f}–{result[2]:.2f}% "
+                        f"{len(observations)} days  -  {observations[0][0]} to "
+                        f"{observations[-1][0]}  -  range {result[1]:.2f}-{result[2]:.2f}% "
                         "(includes current IV)."
                     )
                 else:
@@ -505,12 +505,12 @@ def _render_chain_indicators(
     else:
         st.caption("Skew metrics are unavailable for this chain.")
         cols = st.columns(4)
-        cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else "—")
+        cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else " - ")
         cols[1].metric(
-            "0DTE move to 3pm (1σ)" if move_is_0dte else "Implied move to expiry (1σ)",
-            f"±{daily_move:,.2f}" if daily_move is not None else "—",
+            "0DTE move to 3pm (1 std dev)" if move_is_0dte else "Implied move to expiry (1 std dev)",
+            f"+/-{daily_move:,.2f}" if daily_move is not None else "n/a",
         )
-        cols[2].metric("ATM straddle (mid)", f"{straddle:,.2f}" if straddle is not None else "—")
+        cols[2].metric("ATM straddle (mid)", f"{straddle:,.2f}" if straddle is not None else " - ")
         cols[3].metric("ATM IV rank", f"{rank:.1f}%" if rank is not None else status)
     sample_local = pd.Timestamp(sampled_at) if sampled_at is not None else None
     if sample_local is not None and sample_local.tzinfo is None:
@@ -521,13 +521,13 @@ def _render_chain_indicators(
         start = local.hour * 60 + (local.minute // 30) * 30
         end = start + 30
         window = (
-            f"last snapshot {start // 60:02d}:{start % 60:02d}–"
+            f"last snapshot {start // 60:02d}:{start % 60:02d}-"
             f"{(end // 60) % 24:02d}:{end % 60:02d} CT"
         )
     else:
-        window = "last snapshot from 08:30–09:30 CT"
+        window = "last snapshot from 08:30-09:30 CT"
     move_details = (
-        "Move to expiry: ±spot × ATM IV × √(actual time remaining / 365 days), "
+        "Move to expiry: +/-spot x ATM IV x sqrt(actual time remaining / 365 days), "
         "assuming 3:00 p.m. Chicago time expiration; unavailable after expiration."
     )
     st.caption(
@@ -636,7 +636,7 @@ def _render_chains_view(
             st.caption("Gray dotted lines: live implied range to expiration.")
         if show_open:
             if opening is None:
-                st.caption("Opening range unavailable: no usable 8:40–8:50 a.m. CT batch.")
+                st.caption("Opening range unavailable: no usable 8:40-8:50 a.m. CT batch.")
             else:
                 stamp = opening[2].astimezone(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
                 st.caption(f"Gold dashed lines: opening implied range; batch started {stamp} CT.")
@@ -644,12 +644,12 @@ def _render_chains_view(
             if premarket is None:
                 st.caption(
                     "Pre-market range unavailable: "
-                    "no usable 8:10–8:20 a.m. CT batch or prior close."
+                    "no usable 8:10-8:20 a.m. CT batch or prior close."
                 )
             else:
                 stamp = premarket[2].astimezone(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
                 st.caption(
-                    f"Blue dash-dot lines: pre-market implied range; prior close ± 1σ; "
+                    f"Blue dash-dot lines: pre-market implied range; prior close +/- 1 std dev; "
                     f"IV from {stamp} CT."
                 )
 

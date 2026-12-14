@@ -1,4 +1,4 @@
-"""Flow Tape calc: EMA trade direction × delta-weighted volume → cumulative call/put flow."""
+"""Flow Tape calc: EMA trade direction x delta-weighted volume -> cumulative call/put flow."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def _load_session(
     combined = combined.dropna(subset=["bid", "ask", "last", "total_volume", "delta", "strike"])
     combined = combined[combined["total_volume"] > 0]
 
-    # Drop stale prints — last outside bid/ask produces a meaningless trade_position.
+    # Drop stale prints  -  last outside bid/ask produces a meaningless trade_position.
     last_in_spread = (combined["last"] >= combined["bid"]) & (combined["last"] <= combined["ask"])
     combined = combined[last_in_spread]
 
@@ -124,9 +124,9 @@ def _compute_new_flow(
     lookback_window: int,
     ema_span: int,
 ) -> tuple[list[datetime], list[float], list[float], list[float], list[float]]:
-    """New Flow mode: per-snapshot volume delta × EMA trade direction, then cumsum.
+    """New Flow mode: per-snapshot volume delta x EMA trade direction, then cumsum.
 
-    cum_call/cum_put: running cumsum of per-snapshot flow — slope shows current activity,
+    cum_call/cum_put: running cumsum of per-snapshot flow  -  slope shows current activity,
     level shows who has been winning the session.
     raw_call/raw_put: per-snapshot flow before cumsum (oscillator bars).
     """

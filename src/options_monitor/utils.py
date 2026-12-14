@@ -18,7 +18,7 @@ def downsample_snapshots(
     """Keep the latest snapshot per N-minute interval bucket per expiry.
 
     Args:
-        grouped: Mapping of expiry date → list of (fetch_datetime, path) sorted ascending.
+        grouped: Mapping of expiry date -> list of (fetch_datetime, path) sorted ascending.
         interval_minutes: Bucket width in minutes.
 
     Returns:
