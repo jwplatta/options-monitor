@@ -587,7 +587,7 @@ def _render_chains_view(
     with controls[0]:
         show_live = st.toggle("Live implied range", value=True, key="chains_live_range")
     with controls[1]:
-        show_open = st.toggle("Opening implied range", value=True, key="chains_opening_range")
+        show_open = st.toggle("Opening implied range", value=False, key="chains_opening_range")
     with controls[2]:
         show_premarket = st.toggle(
             "Pre-market implied range", value=True, key="chains_premarket_range"
