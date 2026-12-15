@@ -166,8 +166,8 @@ def test_build_gex_aggregate_chart_adds_decision_zone_overlays() -> None:
     assert isinstance(fig, go.Figure)
     assert len(fig.data) == 2
     annotation_texts = {a.text for a in (fig.layout.annotations or [])}
-    assert "R1 100–110" in annotation_texts
-    assert "S1 90–100" in annotation_texts
+    assert "R1 100-110" in annotation_texts
+    assert "S1 90-100" in annotation_texts
     assert "Spot 100" in annotation_texts
 
 

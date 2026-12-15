@@ -100,7 +100,8 @@ def build_skew_indicators(
         (
             4,
             (
-                "0DTE Move to 3pm<br><span style='font-size:0.75em'>1 std dev  -  actual time</span>"
+                "0DTE Move to 3pm<br>"
+                "<span style='font-size:0.75em'>1 std dev  -  actual time</span>"
                 if move_is_0dte
                 else "Implied Move to Expiry<br>"
                 "<span style='font-size:0.75em'>1 std dev  -  actual time</span>"

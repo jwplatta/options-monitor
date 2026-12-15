@@ -515,7 +515,9 @@ def _render_chain_indicators(
         cols = st.columns(4)
         cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else " - ")
         cols[1].metric(
-            "0DTE move to 3pm (1 std dev)" if move_is_0dte else "Implied move to expiry (1 std dev)",  # noqa: E501
+            "0DTE move to 3pm (1 std dev)"
+            if move_is_0dte
+            else "Implied move to expiry (1 std dev)",  # noqa: E501
             f"+/-{daily_move:,.2f}" if daily_move is not None else "n/a",
         )
         cols[2].metric("ATM straddle (mid)", f"{straddle:,.2f}" if straddle is not None else " - ")

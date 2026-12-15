@@ -38,6 +38,6 @@ def test_chain_quote_time_caption_handles_mixed_times_and_missing():
 
     frame = pd.DataFrame({"quote_at": ["2026-12-11T21:10:33Z", "2026-12-11T18:31:48Z", None]})
     assert _chain_quote_time_caption(frame) == (
-        "Chain quote times: 2026-12-11 12:31:48 – 2026-12-11 15:10:33 CT; 1 missing."
+        "Chain quote times: 2026-12-11 12:31:48 - 2026-12-11 15:10:33 CT; 1 missing."
     )
     assert _chain_quote_time_caption(pd.DataFrame()) == "Chain quote times unavailable."
