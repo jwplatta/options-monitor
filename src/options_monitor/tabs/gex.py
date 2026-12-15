@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -15,9 +15,13 @@ from tractatus.calc.gex import (
     net_gex_by_price,
     net_gex_by_strike,
 )
-from tractatus.calc.gex_term_structure import compute_gex_term_structure
 
 from options_monitor.calc.risk_reversal import RiskReversalResult, compute_risk_reversal
+from options_monitor.calc.vanna_charm import (
+    net_charm_by_expiry,
+    net_charm_by_strike,
+    net_vanna_by_strike,
+)
 from options_monitor.calc.vol_regime import (
     atm_straddle_mid,
     compute_atm_iv,
@@ -25,8 +29,12 @@ from options_monitor.calc.vol_regime import (
 )
 from options_monitor.charts.gex_aggregate import build_gex_aggregate_chart
 from options_monitor.charts.gex_single import build_gex_single_expiry_chart
-from options_monitor.charts.gex_term_structure import build_gex_term_structure_chart
 from options_monitor.charts.skew_indicators import build_skew_indicators
+from options_monitor.charts.vanna_charm import (
+    build_charm_chart,
+    build_charm_expiry_chart,
+    build_vanna_chart,
+)
 from options_monitor.charts.vol_skew import build_vol_skew_chart
 from options_monitor.data.atm_iv_rank import iv_rank, request_rank_history
 from options_monitor.data.intraday_options import (
@@ -52,7 +60,8 @@ from options_monitor.data.symbol_selector import symbol_selector
 _CHICAGO = ZoneInfo("America/Chicago")
 _GEX_VIEWS = [
     "GEX",
-    "Gamma Heatmap",
+    "Vanna",
+    "Charm",
 ]
 
 
@@ -93,7 +102,7 @@ def _chain_quote_time_caption(options_df: pd.DataFrame) -> str:
     end = timestamps.max().tz_convert(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
     missing = len(options_df) - len(timestamps)
     note = f"; {missing:,} missing" if missing else ""
-    return f"Chain quote times: {start} – {end} CT{note}."
+    return f"Chain quote times: {start} - {end} CT{note}."
 
 
 def _usable_gex_rows(
@@ -465,14 +474,14 @@ def _render_chain_indicators(
 ) -> None:
     """Render skew and ATM metrics together while rank history loads."""
     rank = None
-    status = "—"
+    status = " - "
     details = "ATM IV or snapshot time unavailable."
     if sampled_at is not None and current_iv is not None:
         future = request_rank_history(symbol, sampled_at, expiry)
         if future is None:
             details = "Expiry is before the sample date."
         elif not future.done():
-            status = "Loading…"
+            status = "Loading..."
             details = "Loading up to one year of same-DTE history."
         else:
             try:
@@ -481,8 +490,8 @@ def _render_chain_indicators(
                 if result is not None:
                     rank = result[0]
                     details = (
-                        f"{len(observations)} days · {observations[0][0]} to "
-                        f"{observations[-1][0]} · range {result[1]:.2f}–{result[2]:.2f}% "
+                        f"{len(observations)} days  -  {observations[0][0]} to "
+                        f"{observations[-1][0]}  -  range {result[1]:.2f}-{result[2]:.2f}% "
                         "(includes current IV)."
                     )
                 else:
@@ -504,12 +513,14 @@ def _render_chain_indicators(
     else:
         st.caption("Skew metrics are unavailable for this chain.")
         cols = st.columns(4)
-        cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else "—")
+        cols[0].metric("ATM IV", f"{current_iv:.2f}%" if current_iv is not None else " - ")
         cols[1].metric(
-            "0DTE move to 3pm (1σ)" if move_is_0dte else "Implied move to expiry (1σ)",
-            f"±{daily_move:,.2f}" if daily_move is not None else "—",
+            "0DTE move to 3pm (1 std dev)"
+            if move_is_0dte
+            else "Implied move to expiry (1 std dev)",  # noqa: E501
+            f"+/-{daily_move:,.2f}" if daily_move is not None else "n/a",
         )
-        cols[2].metric("ATM straddle (mid)", f"{straddle:,.2f}" if straddle is not None else "—")
+        cols[2].metric("ATM straddle (mid)", f"{straddle:,.2f}" if straddle is not None else " - ")
         cols[3].metric("ATM IV rank", f"{rank:.1f}%" if rank is not None else status)
     sample_local = pd.Timestamp(sampled_at) if sampled_at is not None else None
     if sample_local is not None and sample_local.tzinfo is None:
@@ -520,13 +531,13 @@ def _render_chain_indicators(
         start = local.hour * 60 + (local.minute // 30) * 30
         end = start + 30
         window = (
-            f"last snapshot {start // 60:02d}:{start % 60:02d}–"
+            f"last snapshot {start // 60:02d}:{start % 60:02d}-"
             f"{(end // 60) % 24:02d}:{end % 60:02d} CT"
         )
     else:
-        window = "last snapshot from 08:30–09:30 CT"
+        window = "last snapshot from 08:30-09:30 CT"
     move_details = (
-        "Move to expiry: ±spot × ATM IV × √(actual time remaining / 365 days), "
+        "Move to expiry: +/-spot x ATM IV x sqrt(actual time remaining / 365 days), "
         "assuming 3:00 p.m. Chicago time expiration; unavailable after expiration."
     )
     st.caption(
@@ -571,137 +582,143 @@ def _render_chains_view(
     straddle = atm_straddle_mid(single_opts, spot)
     move_as_of = datetime.now(UTC)
     implied_move, move_is_0dte = implied_move_for_expiry(spot, atm_iv, move_as_of, selected_exp)
-    _render_chain_indicators(
-        symbol,
-        selected_exp,
-        sample_time,
-        atm_iv,
-        rr_result,
-        spot,
-        straddle,
-        implied_move,
-        move_is_0dte,
-    )
+    tab_metrics, tab_charts = st.tabs(["Metrics", "Charts"])
 
-    controls = st.columns(3)
-    with controls[0]:
-        show_live = st.toggle("Live implied range", value=True, key="chains_live_range")
-    with controls[1]:
-        show_open = st.toggle("Opening implied range", value=False, key="chains_opening_range")
-    with controls[2]:
-        show_premarket = st.toggle(
-            "Pre-market implied range", value=True, key="chains_premarket_range"
+    with tab_metrics:
+        _render_chain_indicators(
+            symbol,
+            selected_exp,
+            sample_time,
+            atm_iv,
+            rr_result,
+            spot,
+            straddle,
+            implied_move,
+            move_is_0dte,
         )
 
-    local_time = (
-        (sample_time if sample_time.tzinfo else sample_time.replace(tzinfo=UTC))
-        if sample_time is not None
-        else None
-    )
-    sample_day = local_time.astimezone(_CHICAGO).date() if local_time is not None else None
+    with tab_charts:
+        controls = st.columns(3)
+        with controls[0]:
+            show_live = st.toggle("Live implied range", value=True, key="chains_live_range")
+        with controls[1]:
+            show_open = st.toggle("Opening implied range", value=False, key="chains_opening_range")
+        with controls[2]:
+            show_premarket = st.toggle(
+                "Pre-market implied range", value=True, key="chains_premarket_range"
+            )
 
-    opening = None
-    if show_open and sample_day is not None:
-        pin_key = (symbol, selected_exp, sample_day)
-        pinned = st.session_state.setdefault("_chains_opening_ranges", {})
-        if pin_key not in pinned:
-            result = load_opening_range(symbol, selected_exp, sample_day)
-            if result is not None:
-                pinned[pin_key] = result
-        opening = pinned.get(pin_key)
-
-    premarket = None
-    if show_premarket and sample_day is not None:
-        pm_key = (symbol, selected_exp, sample_day, "premarket")
-        pinned_pm = st.session_state.setdefault("_chains_premarket_ranges", {})
-        if pm_key not in pinned_pm:
-            result = load_premarket_range(symbol, selected_exp, sample_day)
-            if result is not None:
-                pinned_pm[pm_key] = result
-        premarket = pinned_pm.get(pm_key)
-
-    if not gex_opts.empty:
-        fig_single = build_gex_single_expiry_chart(
-            gex_opts,
-            spot=spot,
-            strike_range=strike_range,
-            title=f"{symbol} GEX {selected_exp}",
-            implied_move=implied_move if show_live else None,
-            opening_bounds=(opening[0], opening[1]) if opening is not None else None,
-            premarket_bounds=(premarket[0], premarket[1]) if premarket is not None else None,
+        local_time = (
+            (sample_time if sample_time.tzinfo else sample_time.replace(tzinfo=UTC))
+            if sample_time is not None
+            else None
         )
-        st.plotly_chart(fig_single, use_container_width=True)
-        if show_live and implied_move is not None and implied_move > 0:
-            st.caption("Gray dotted lines: live implied range to expiration.")
-        if show_open:
-            if opening is None:
-                st.caption("Opening range unavailable: no usable 8:40–8:50 a.m. CT batch.")
-            else:
-                stamp = opening[2].astimezone(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
-                st.caption(f"Gold dashed lines: opening implied range; batch started {stamp} CT.")
-        if show_premarket:
-            if premarket is None:
-                st.caption(
-                    "Pre-market range unavailable: "
-                    "no usable 8:10–8:20 a.m. CT batch or prior close."
-                )
-            else:
-                stamp = premarket[2].astimezone(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
-                st.caption(
-                    f"Blue dash-dot lines: pre-market implied range; prior close ± 1σ; "
-                    f"IV from {stamp} CT."
-                )
+        sample_day = local_time.astimezone(_CHICAGO).date() if local_time is not None else None
 
-    chain_view = st.segmented_control(
-        "Chain chart",
-        options=["Vol Skew", "Option Price", "Delta"],
-        default="Vol Skew",
-        selection_mode="single",
-        key="gm_chain_view",
-        label_visibility="collapsed",
-    )
+        opening = None
+        if show_open and sample_day is not None:
+            pin_key = (symbol, selected_exp, sample_day)
+            pinned = st.session_state.setdefault("_chains_opening_ranges", {})
+            if pin_key not in pinned:
+                result = load_opening_range(symbol, selected_exp, sample_day)
+                if result is not None:
+                    pinned[pin_key] = result
+            opening = pinned.get(pin_key)
 
-    if chain_view == "Vol Skew":
-        fig_skew = build_vol_skew_chart(
-            single_opts,
-            spot=spot,
-            strike_range=strike_range,
-            title=f"{symbol} Vol Skew {selected_exp}",
+        premarket = None
+        if show_premarket and sample_day is not None:
+            pm_key = (symbol, selected_exp, sample_day, "premarket")
+            pinned_pm = st.session_state.setdefault("_chains_premarket_ranges", {})
+            if pm_key not in pinned_pm:
+                result = load_premarket_range(symbol, selected_exp, sample_day)
+                if result is not None:
+                    pinned_pm[pm_key] = result
+            premarket = pinned_pm.get(pm_key)
+
+        if not gex_opts.empty:
+            fig_single = build_gex_single_expiry_chart(
+                gex_opts,
+                spot=spot,
+                strike_range=strike_range,
+                title=f"{symbol} GEX {selected_exp}",
+                implied_move=implied_move if show_live else None,
+                opening_bounds=(opening[0], opening[1]) if opening is not None else None,
+                premarket_bounds=(premarket[0], premarket[1]) if premarket is not None else None,
+            )
+            st.plotly_chart(fig_single, use_container_width=True)
+            if show_live and implied_move is not None and implied_move > 0:
+                st.caption("Gray dotted lines: live implied range to expiration.")
+            if show_open:
+                if opening is None:
+                    st.caption("Opening range unavailable: no usable 8:40-8:50 a.m. CT batch.")
+                else:
+                    stamp = opening[2].astimezone(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
+                    st.caption(
+                        f"Gold dashed lines: opening implied range; batch started {stamp} CT."
+                    )
+            if show_premarket:
+                if premarket is None:
+                    st.caption(
+                        "Pre-market range unavailable: "
+                        "no usable 8:10-8:20 a.m. CT batch or prior close."
+                    )
+                else:
+                    stamp = premarket[2].astimezone(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
+                    st.caption(
+                        f"Blue dash-dot lines: pre-market implied range; "
+                        f"prior close +/- 1 std dev; IV from {stamp} CT."
+                    )
+
+        chain_view = st.segmented_control(
+            "Chain chart",
+            options=["Vol Skew", "Option Price", "Delta"],
+            default="Vol Skew",
+            selection_mode="single",
+            key="gm_chain_view",
+            label_visibility="collapsed",
         )
-        st.plotly_chart(fig_skew, use_container_width=True)
 
-    elif chain_view == "Option Price":
-        price_series = st.radio(
-            "Price series",
-            options=["mark", "bid", "ask"],
-            horizontal=True,
-            key="gm_chain_price_series",
-        )
-        fig_price = build_vol_skew_chart(
-            single_opts,
-            spot=spot,
-            strike_range=strike_range,
-            title=f"{symbol} Option Price {selected_exp}",
-            value_col=price_series,
-            value_label="Price",
-        )
-        st.plotly_chart(fig_price, use_container_width=True)
+        if chain_view == "Vol Skew":
+            fig_skew = build_vol_skew_chart(
+                single_opts,
+                spot=spot,
+                strike_range=strike_range,
+                title=f"{symbol} Vol Skew {selected_exp}",
+            )
+            st.plotly_chart(fig_skew, use_container_width=True)
 
-    elif chain_view == "Delta":
-        fig_delta = build_vol_skew_chart(
-            single_opts,
-            spot=spot,
-            strike_range=strike_range,
-            title=f"{symbol} Delta by Strike {selected_exp}",
-            value_col="delta",
-            value_label="Delta",
-            allow_negative=True,
-            abs_puts=True,
-        )
-        st.plotly_chart(fig_delta, use_container_width=True)
+        elif chain_view == "Option Price":
+            price_series = st.radio(
+                "Price series",
+                options=["mark", "bid", "ask"],
+                horizontal=True,
+                key="gm_chain_price_series",
+            )
+            fig_price = build_vol_skew_chart(
+                single_opts,
+                spot=spot,
+                strike_range=strike_range,
+                title=f"{symbol} Option Price {selected_exp}",
+                value_col=price_series,
+                value_label="Price",
+            )
+            st.plotly_chart(fig_price, use_container_width=True)
 
-    for message in gex_warnings:
-        st.warning(message)
+        elif chain_view == "Delta":
+            fig_delta = build_vol_skew_chart(
+                single_opts,
+                spot=spot,
+                strike_range=strike_range,
+                title=f"{symbol} Delta by Strike {selected_exp}",
+                value_col="delta",
+                value_label="Delta",
+                allow_negative=True,
+                abs_puts=True,
+            )
+            st.plotly_chart(fig_delta, use_container_width=True)
+
+        for message in gex_warnings:
+            st.warning(message)
 
 
 def _render_history_view(
@@ -798,37 +815,41 @@ def _render_history_view(
     st.plotly_chart(fig_single, use_container_width=True)
 
 
-def _render_gamma_heatmap_view(
+def _get_exercise_style(symbol: str) -> str:
+    """Return 'european' for index options, 'american' for equities and ETFs."""
+    from options_monitor.data.roots import available_root_details
+
+    details = available_root_details()
+    row = details[details["Option root"] == symbol]
+    if row.empty:
+        return "european"
+    asset_class = str(row["Asset class"].iloc[0]).lower()
+    return "european" if asset_class == "index" else "american"
+
+
+def _render_vanna_view(
     symbol: str,
     today: date,
     include_0dte: bool,
     range_pct: float,
 ) -> None:
-    gh_date_range = st.date_input(
-        "Expiration date range",
-        value=(today, today + timedelta(days=10)),
-        key="gm_gh_dates",
+    days_out = int(
+        st.radio(
+            "Aggregate window",
+            options=[5, 10, 20, 30],
+            horizontal=True,
+            key="gm_vanna_days",
+        )
     )
-    gh_normalize = st.toggle(
-        "Relative GEX (per-expiry normalized)",
-        value=False,
-        key="gm_gh_normalize",
-    )
-
-    if isinstance(gh_date_range, tuple) and len(gh_date_range) == 2:
-        gh_start, gh_end = gh_date_range[0], gh_date_range[1]
-    else:
-        gh_start, gh_end = today, today + timedelta(days=10)
-
     loaded = _load_window_snapshot_data(
         symbol=symbol,
-        start_date=gh_start,
-        days_out=(gh_end - gh_start).days,
+        start_date=today,
+        days_out=days_out,
         include_0dte=include_0dte,
         range_pct=range_pct,
     )
     if loaded is None:
-        st.warning(f"No {symbol} snapshots found for selected date range.")
+        st.warning(f"No {symbol} options snapshots found for next {days_out} days.")
         return
 
     all_opts, spot, strike_range, sampled_at, is_archive = loaded
@@ -837,47 +858,102 @@ def _render_gamma_heatmap_view(
     all_opts = _usable_gex_rows(all_opts, symbol)
     if all_opts.empty:
         return
-    gh_key = (symbol, sampled_at, round(spot), strike_range, gh_start, gh_end, len(all_opts))
-    with st.spinner("Computing GEX term structure..."):
-        if st.session_state.get("_gh_key") != gh_key:
-            if is_archive:
-                exp_col = pd.to_datetime(all_opts["expiration_date"]).dt.date
-                gh_frames = {exp: grp for exp, grp in all_opts.groupby(exp_col)}
-            else:
-                exp_col = pd.to_datetime(all_opts["expiration_date"]).dt.date
-                gh_frames = {exp: grp for exp, grp in all_opts.groupby(exp_col)}
-            gh_strikes, gh_expirations, gh_matrix = compute_gex_term_structure(
-                gh_frames, spot=spot, strike_range=strike_range
-            )
-            st.session_state["_gh_key"] = gh_key
-            st.session_state["_gh_strikes"] = gh_strikes
-            st.session_state["_gh_expirations"] = gh_expirations
-            st.session_state["_gh_matrix"] = gh_matrix
-        else:
-            gh_strikes = st.session_state["_gh_strikes"]
-            gh_expirations = st.session_state["_gh_expirations"]
-            gh_matrix = st.session_state["_gh_matrix"]
 
-    gh_y_range: tuple[float, float] | None = None
-    if gh_strikes and len(gh_strikes) >= 2:
-        gh_strike_range = st.select_slider(
-            "Strike range",
-            options=gh_strikes,
-            value=(gh_strikes[0], gh_strikes[-1]),
-            key="gm_gh_strike_range",
+    exercise_style = _get_exercise_style(symbol)
+    with st.spinner("Computing vanna exposure..."):
+        strike_vanna = net_vanna_by_strike(
+            all_opts, spot=spot, strike_range=strike_range, exercise_style=exercise_style
         )
-        gh_y_range = (float(gh_strike_range[0]), float(gh_strike_range[1]))
 
-    fig_gh = build_gex_term_structure_chart(
-        gh_strikes,
-        gh_expirations,
-        gh_matrix,
+    if strike_vanna.empty:
+        st.warning("Vanna exposure could not be computed for the current snapshot.")
+        return
+
+    fig = build_vanna_chart(
+        strike_vanna,
         spot=spot,
-        normalize=gh_normalize,
-        y_range=gh_y_range,
-        title=f"{symbol} GEX Term Structure",
+        title=f"{symbol} Vanna Exposure ({days_out}d)",
     )
-    st.plotly_chart(fig_gh, use_container_width=True)
+    st.plotly_chart(fig, use_container_width=True)
+    if exercise_style == "american":
+        st.caption(
+            "American-style options: vanna uses European Black-Scholes approximation. "
+            "Early exercise, rates, and dividends are not yet modelled."
+        )
+
+
+def _render_charm_view(
+    symbol: str,
+    today: date,
+    include_0dte: bool,
+    range_pct: float,
+) -> None:
+    days_out = int(
+        st.radio(
+            "Aggregate window",
+            options=[5, 10, 20, 30],
+            horizontal=True,
+            key="gm_charm_days",
+        )
+    )
+    loaded = _load_window_snapshot_data(
+        symbol=symbol,
+        start_date=today,
+        days_out=days_out,
+        include_0dte=include_0dte,
+        range_pct=range_pct,
+    )
+    if loaded is None:
+        st.warning(f"No {symbol} options snapshots found for next {days_out} days.")
+        return
+
+    all_opts, spot, strike_range, sampled_at, is_archive = loaded
+    if sampled_at is not None:
+        _show_sample_caption(sampled_at, is_archive)
+    all_opts = _usable_gex_rows(all_opts, symbol)
+    if all_opts.empty:
+        return
+
+    view = st.radio(
+        "View",
+        options=["By Strike", "By Expiry"],
+        horizontal=True,
+        key="gm_charm_view",
+    )
+
+    exercise_style = _get_exercise_style(symbol)
+    if view == "By Expiry":
+        with st.spinner("Computing charm exposure..."):
+            expiry_charm = net_charm_by_expiry(
+                all_opts, spot=spot, strike_range=strike_range, exercise_style=exercise_style
+            )
+        if expiry_charm.empty:
+            st.warning("Charm exposure could not be computed for the current snapshot.")
+            return
+        fig = build_charm_expiry_chart(
+            expiry_charm,
+            title=f"{symbol} Charm Exposure by Expiry ({days_out}d)",
+        )
+    else:
+        with st.spinner("Computing charm exposure..."):
+            strike_charm = net_charm_by_strike(
+                all_opts, spot=spot, strike_range=strike_range, exercise_style=exercise_style
+            )
+        if strike_charm.empty:
+            st.warning("Charm exposure could not be computed for the current snapshot.")
+            return
+        fig = build_charm_chart(
+            strike_charm,
+            spot=spot,
+            title=f"{symbol} Charm Exposure ({days_out}d)",
+        )
+
+    st.plotly_chart(fig, use_container_width=True)
+    if exercise_style == "american":
+        st.caption(
+            "American-style options: charm uses European Black-Scholes approximation. "
+            "Early exercise, rates, and dividends are not yet modelled."
+        )
 
 
 def _render_active_gex_view(
@@ -891,8 +967,11 @@ def _render_active_gex_view(
     if active_view == "GEX":
         _render_gex_view(symbol, today, include_0dte, range_pct)
         return
-    if active_view == "Gamma Heatmap":
-        _render_gamma_heatmap_view(symbol, today, include_0dte, range_pct)
+    if active_view == "Vanna":
+        _render_vanna_view(symbol, today, include_0dte, range_pct)
+        return
+    if active_view == "Charm":
+        _render_charm_view(symbol, today, include_0dte, range_pct)
         return
     raise ValueError(f"Unknown GEX view: {active_view}")
 

@@ -139,7 +139,7 @@ def render_fixed_strike_tab() -> None:
     with c3:
         fsv_otm_pct = float(
             st.selectbox(
-                "Strike Range (±% OTM)", [2, 5, 10, 15, 20, 25], index=1, key="fsv_otm_pct"
+                "Strike Range (+/-% OTM)", [2, 5, 10, 15, 20, 25], index=1, key="fsv_otm_pct"
             )
         )
         strike_spacing = st.selectbox("Strike spacing", ["All", "5", "10", "25"])
@@ -199,7 +199,7 @@ def render_fixed_strike_tab() -> None:
     sample_days = 0
     previous_day = None
     if metric == "change":
-        with st.spinner("Loading previous day IV…"):
+        with st.spinner("Loading previous day IV..."):
             sample_times = tuple(
                 (expiry, pd.to_datetime(frame["sampled_at"].iloc[0], utc=True).to_pydatetime())
                 for expiry, frame in sorted(loaded.items())
@@ -218,7 +218,7 @@ def render_fixed_strike_tab() -> None:
         if sample_times:
             times = [stamp.astimezone(_CHICAGO).strftime("%H:%M:%S") for _, stamp in sample_times]
             st.caption(
-                f"Latest batch start times: {min(times)}–{max(times)} CT; cells show latest IV."
+                f"Latest batch start times: {min(times)}-{max(times)} CT; cells show latest IV."
             )
         missing_expiries = sorted(
             set(dict(sample_times))
@@ -232,7 +232,7 @@ def render_fixed_strike_tab() -> None:
         if previous.empty:
             st.caption("No prior-day batches are available in the comparison window.")
     else:
-        with st.spinner(f"Loading historical data for {metric_label}…"):
+        with st.spinner(f"Loading historical data for {metric_label}..."):
             if refresh_stats:
                 with FixedStrikeBucketStore(metric=metric) as store:
                     store.delete(symbol, fsv_lookback, fsv_interval)
@@ -364,7 +364,7 @@ def _render_fsv_table(
     st.dataframe(styled, use_container_width=True, height=table_height)
     if metric == "change" and previous_day is not None:
         st.caption(
-            f"IV change in percentage points: today’s trailing 15-minute median minus "
+            f"IV change in percentage points: today's trailing 15-minute median minus "
             f"the matching batch-time median on {previous_day}. "
             "Cells show latest IV; "
             "uncolored means unavailable."
@@ -375,7 +375,7 @@ def _render_fsv_table(
 
 
 def _render_zscore_legend(metric: str = "zscore") -> None:
-    """Render a compact red→neutral→green gradient legend for z-score coloring."""
+    """Render a compact red->neutral->green gradient legend for z-score coloring."""
     stops = [
         (-3, "#7f0a0a", "#f87171"),
         (-2, "#550a0a", "#f87171"),

@@ -159,7 +159,7 @@ def render_skew_history_tab() -> None:
         )
     with c2:
         strike_range_pct = float(
-            st.selectbox("Strike range (±% of spot)", [5, 10, 15, 20], index=1, key="skew_range")
+            st.selectbox("Strike range (+/-% of spot)", [5, 10, 15, 20], index=1, key="skew_range")
         )
 
     today = datetime.now(_NEW_YORK).date()
@@ -176,7 +176,7 @@ def render_skew_history_tab() -> None:
         return
 
     hist_dates = [d for d in dates if sample_date - timedelta(days=lookback) <= d < sample_date]
-    with st.spinner(f"Loading {symbol} historical 30-DTE skews…"):
+    with st.spinner(f"Loading {symbol} historical 30-DTE skews..."):
         history = _historical_curves(symbol, hist_dates)
     fig = build_vol_skew_history_chart(
         current_points, history, spot, strike_range_pct, symbol, lookback
@@ -184,14 +184,14 @@ def render_skew_history_tab() -> None:
     st.plotly_chart(fig, use_container_width=True, theme=None)
     sampled_at = ""
     if "sampled_at" in current and not current["sampled_at"].empty:
-        sampled_at = f" · sample {current['sampled_at'].iloc[0]}"
+        sampled_at = f"  -  sample {current['sampled_at'].iloc[0]}"
     elif "quote_at" in current and not current["quote_at"].empty:
-        sampled_at = f" · latest quote {current['quote_at'].max()}"
+        sampled_at = f"  -  latest quote {current['quote_at'].max()}"
     st.caption(
         f"Current: {sample_date}, expiry {expiry} ({(expiry - sample_date).days} DTE)"
         f"{sampled_at}. Historical band: daily closing chains nearest 30 DTE, "
         f"{len(history)} sessions. Each historical strike is aligned to its day's spot; "
-        "the band shows the 10th–90th percentile where at least three sessions have data."
+        "the band shows the 10th-90th percentile where at least three sessions have data."
     )
     if len(history) < 3:
         st.info("At least three historical daily skews are needed for the shaded range.")

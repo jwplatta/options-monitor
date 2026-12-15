@@ -20,7 +20,7 @@ _MIN_BUBBLE_PX = 3.0
 _MAX_BUBBLE_PX = 40.0
 
 
-# NOTE: unused — planned feature, not yet wired into any tab
+# NOTE: unused  -  planned feature, not yet wired into any tab
 def build_maker_taker_bubble_chart(
     timestamps: list[datetime],
     strikes: list[float],
@@ -33,7 +33,7 @@ def build_maker_taker_bubble_chart(
     """Return a bubble chart of maker-taker flow by strike over time.
 
     Each bubble sits at (time, strike). Size encodes absolute flow magnitude;
-    color encodes direction — green for aggressive buying, red for selling.
+    color encodes direction  -  green for aggressive buying, red for selling.
     """
     fig = go.Figure()
 

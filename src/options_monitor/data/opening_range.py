@@ -46,7 +46,7 @@ def opening_range_from_chain(
 def load_opening_range(
     symbol: str, expiry: date, sample_day: date
 ) -> tuple[float, float, datetime] | None:
-    """Find the earliest usable 08:40–08:50 CT batch, including archived days."""
+    """Find the earliest usable 08:40-08:50 CT batch, including archived days."""
     start = datetime.combine(sample_day, time(8, 40), tzinfo=_CHICAGO)
     end = start + timedelta(minutes=10)
     entries = find_series_snapshots(symbol, expiry, 0)
@@ -119,9 +119,9 @@ def _premarket_range_from_chain(
 def load_premarket_range(
     symbol: str, expiry: date, sample_day: date
 ) -> tuple[float, float, datetime] | None:
-    """Return ±1σ bounds centered on the pre-market spot, IV from the 08:10–08:20 CT batch.
+    """Return +/-1 std dev bounds centered on the pre-market spot, IV from the 08:10-08:20 CT batch.
 
-    Uses the last available snapshot in the 08:10–08:20 CT window (14:10–14:20 UTC).
+    Uses the last available snapshot in the 08:10-08:20 CT window (14:10-14:20 UTC).
     Falls back to the Parquet archive when no intraday CSV entry is found.
     """
     start = datetime.combine(sample_day, time(8, 10), tzinfo=_CHICAGO)

@@ -1,4 +1,4 @@
-"""Flow Tape chart: three-panel — New Flow, Cumulative Flow, Oscillator Bars."""
+"""Flow Tape chart: three-panel  -  New Flow, Cumulative Flow, Oscillator Bars."""
 
 from __future__ import annotations
 
@@ -25,9 +25,9 @@ def build_flow_tape_chart(
 ) -> go.Figure:
     """Build a three-panel flow tape chart.
 
-    Row 1 — New Flow: cumsum of per-snapshot lookback flow (rate/trend).
-    Row 2 — Cumulative Flow: volume-since-open × expanding mean direction (net positioning).
-    Row 3 — Oscillator: raw per-snapshot bars from New Flow calculation.
+    Row 1  -  New Flow: cumsum of per-snapshot lookback flow (rate/trend).
+    Row 2  -  Cumulative Flow: volume-since-open x expanding mean direction (net positioning).
+    Row 3  -  Oscillator: raw per-snapshot bars from New Flow calculation.
     """
     fig = make_subplots(
         rows=3,

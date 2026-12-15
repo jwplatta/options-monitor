@@ -263,7 +263,7 @@ def _render_flow_profile_view(
         call_plot,
         put_plot,
         title=(
-            f"Flow Profile — {symbol} {selected_exp.isoformat()} "
+            f"Flow Profile  -  {symbol} {selected_exp.isoformat()} "
             f"({sample_date.isoformat()} as of {as_of_label})"
         ),
     )
@@ -367,7 +367,7 @@ def render_flow_tab() -> None:
         else:
             sample_date = today
 
-        # Expiration selection — intraday store for today, filesystem for historical dates.
+        # Expiration selection  -  intraday store for today, filesystem for historical dates.
         if sample_date < today:
             available_expiries = list_expirations_for_window_on_date(
                 symbol, sample_date=sample_date, days_out=60

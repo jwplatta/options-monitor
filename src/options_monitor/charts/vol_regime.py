@@ -29,11 +29,11 @@ def build_vol_regime_chart(data: pd.DataFrame) -> go.Figure:
     hover_parts = [
         "<b>%{text}</b>",
         "ATM IV percentile: %{x:.0f}%",
-        "25Δ RR percentile: %{y:.0f}%",
+        "25D RR percentile: %{y:.0f}%",
     ]
     hover_fields = [
         ("current_iv", "ATM IV: %{customdata[IDX]:.1f}%"),
-        ("current_rr", "25Δ RR: %{customdata[IDX]:.2f} pp"),
+        ("current_rr", "25D RR: %{customdata[IDX]:.2f} pp"),
         ("sample_date", "Sample: %{customdata[IDX]}"),
         ("expiration_date", "Expiration: %{customdata[IDX]}"),
         ("actual_dte", "Actual DTE: %{customdata[IDX]}"),
@@ -76,8 +76,8 @@ def build_vol_regime_chart(data: pd.DataFrame) -> go.Figure:
         template="plotly_dark",
         height=600,
         margin={"l": 60, "r": 60, "t": 40, "b": 60},
-        xaxis_title="ATM IV percentile vs own history  →",
-        yaxis_title="25Δ RR percentile vs own history  →",
+        xaxis_title="ATM IV percentile vs own history  ->",
+        yaxis_title="25D RR percentile vs own history  ->",
         xaxis={"range": [-2, 102]},
         yaxis={"range": [-2, 102]},
         paper_bgcolor="rgba(20,20,30,1)",
@@ -116,7 +116,7 @@ def _add_quadrant_labels(fig: go.Figure) -> None:
         (
             0.02,
             0.98,
-            "Low IV percentile<br>High RR percentile ⓘ",
+            "Low IV percentile<br>High RR percentile (i)",
             "left",
             "top",
             "IV is low and calls are relatively rich while puts are relatively cheap.<br>"
@@ -126,7 +126,7 @@ def _add_quadrant_labels(fig: go.Figure) -> None:
         (
             0.98,
             0.98,
-            "High IV percentile<br>High RR percentile ⓘ",
+            "High IV percentile<br>High RR percentile (i)",
             "right",
             "top",
             "IV is high and calls are relatively rich while puts are relatively cheap.<br>"
@@ -136,7 +136,7 @@ def _add_quadrant_labels(fig: go.Figure) -> None:
         (
             0.02,
             0.02,
-            "Low IV percentile<br>Low RR percentile ⓘ",
+            "Low IV percentile<br>Low RR percentile (i)",
             "left",
             "bottom",
             "IV is low and puts are relatively rich while calls are relatively cheap.<br>"
@@ -146,7 +146,7 @@ def _add_quadrant_labels(fig: go.Figure) -> None:
         (
             0.98,
             0.02,
-            "High IV percentile<br>Low RR percentile ⓘ",
+            "High IV percentile<br>Low RR percentile (i)",
             "right",
             "bottom",
             "IV is high and puts are relatively rich while calls are relatively cheap.<br>"

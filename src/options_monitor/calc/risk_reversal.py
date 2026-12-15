@@ -37,7 +37,7 @@ def _at_delta(leg: pd.DataFrame, target: float) -> tuple[float, float]:
 def compute_risk_reversal(
     opts: pd.DataFrame, expiry: str | None = None
 ) -> RiskReversalResult | None:
-    """Return 25Δ call IV minus 25Δ put IV for a single-expiry chain.
+    """Return 25D call IV minus 25D put IV for a single-expiry chain.
 
     Select the expiry before calling, or provide an ISO date prefix. Numeric
     columns are coerced; missing values and nonpositive IVs are excluded. Each

@@ -70,7 +70,7 @@ def build_gex_aggregate_chart(
     strike_gex: pd.DataFrame,
     price_gex: pd.DataFrame,
     spot: float,
-    # SpotGamma-style raw OI×gamma peak walls
+    # SpotGamma-style raw OIxgamma peak walls
     raw_call_wall: float | None = None,
     raw_put_wall: float | None = None,
     # DTE-weighted aggregate walls
@@ -164,7 +164,7 @@ def build_gex_aggregate_chart(
             fig,
             low=float(zone["low"]),
             high=float(zone["high"]),
-            label=f"R{idx} {zone['low']:.0f}–{zone['high']:.0f}",
+            label=f"R{idx} {zone['low']:.0f}-{zone['high']:.0f}",
             color="rgba(0, 220, 0, 0.9)",
             y_paper=0.20 + (idx - 1) * 0.08,
             xanchor="left",
@@ -174,13 +174,13 @@ def build_gex_aggregate_chart(
             fig,
             low=float(zone["low"]),
             high=float(zone["high"]),
-            label=f"S{idx} {zone['low']:.0f}\u2013{zone['high']:.0f}",
+            label=f"S{idx} {zone['low']:.0f}-{zone['high']:.0f}",
             color="rgba(220, 0, 0, 0.9)",
             y_paper=0.20 + (idx - 1) * 0.08,
             xanchor="right",
         )
 
-    # --- Raw (SpotGamma-style) walls — solid, brightest, topmost labels ---
+    # --- Raw (SpotGamma-style) walls  -  solid, brightest, topmost labels ---
     if raw_call_wall is not None:
         _add_vertical_marker(
             fig,
@@ -202,7 +202,7 @@ def build_gex_aggregate_chart(
             xanchor="right",
         )
 
-    # --- Distance-weighted aggregate walls — dashed, mid-brightness ---
+    # --- Distance-weighted aggregate walls  -  dashed, mid-brightness ---
     if dw_call_wall is not None:
         _add_vertical_marker(
             fig,
@@ -224,7 +224,7 @@ def build_gex_aggregate_chart(
             xanchor="right",
         )
 
-    # --- Per-expiry clustering walls — dotted, muted ---
+    # --- Per-expiry clustering walls  -  dotted, muted ---
     if cluster_call_wall is not None:
         _add_vertical_marker(
             fig,

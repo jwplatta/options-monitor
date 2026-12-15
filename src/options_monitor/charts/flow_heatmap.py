@@ -1,4 +1,4 @@
-"""Intraday flow heatmap: strike × time matrix colored by normalized flow metric."""
+"""Intraday flow heatmap: strike x time matrix colored by normalized flow metric."""
 
 from __future__ import annotations
 

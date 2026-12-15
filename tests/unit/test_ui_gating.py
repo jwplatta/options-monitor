@@ -9,7 +9,6 @@ import pytest
 
 from options_monitor import app
 from options_monitor.tabs import gex as gamma_map
-from options_monitor.tabs import history
 
 
 def test_chart_symbol_selectors_are_independent(monkeypatch) -> None:
@@ -35,29 +34,11 @@ def test_dashboard_router_only_invokes_selected_panel(monkeypatch) -> None:
         "render_gex_tab",
         lambda: calls.append("gex"),
     )
-    monkeypatch.setattr(
-        app,
-        "render_history_tab",
-        lambda: calls.append("history"),
-    )
     monkeypatch.setattr(app, "render_flow_tab", lambda: calls.append("flow"))
     monkeypatch.setattr(app, "render_oi_tab", lambda: calls.append("oi"))
 
     app._render_active_dashboard_tab("Vol")
     assert calls == ["vol"]
-
-
-def test_dashboard_router_dispatches_history_panel(monkeypatch) -> None:
-    calls: list[str] = []
-
-    monkeypatch.setattr(
-        app,
-        "render_history_tab",
-        lambda: calls.append("history"),
-    )
-
-    app._render_active_dashboard_tab("History")
-    assert calls == ["history"]
 
 
 def test_gamma_router_only_invokes_selected_view(monkeypatch) -> None:
@@ -75,8 +56,13 @@ def test_gamma_router_only_invokes_selected_view(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         gamma_map,
-        "_render_gamma_heatmap_view",
-        lambda symbol, today, include_0dte, range_pct: calls.append("heatmap"),
+        "_render_vanna_view",
+        lambda symbol, today, include_0dte, range_pct: calls.append("vanna"),
+    )
+    monkeypatch.setattr(
+        gamma_map,
+        "_render_charm_view",
+        lambda symbol, today, include_0dte, range_pct: calls.append("charm"),
     )
 
     gamma_map._render_active_gex_view(
@@ -100,102 +86,6 @@ def test_gamma_router_rejects_unknown_view(monkeypatch) -> None:
             range_pct=5.0,
             selected_exp_str="2026-04-18",
         )
-
-
-def test_history_router_dispatches_chain_history_view(monkeypatch) -> None:
-    calls: list[str] = []
-
-    monkeypatch.setattr(history, "_render_history_view", lambda *args: calls.append("history"))
-
-    history._render_active_history_view(
-        active_view="Chain GEX History",
-        symbol="SPXW",
-        include_0dte=True,
-        range_pct=5.0,
-        selected_exp_str="2026-04-18",
-    )
-    assert calls == ["history"]
-
-
-def test_history_router_dispatches_aggregate_history_view(monkeypatch) -> None:
-    calls: list[str] = []
-
-    monkeypatch.setattr(
-        history,
-        "_render_gex_history_view",
-        lambda *args: calls.append("gex_history"),
-    )
-
-    history._render_active_history_view(
-        active_view="GEX History",
-        symbol="SPXW",
-        include_0dte=True,
-        range_pct=5.0,
-        selected_exp_str=None,
-    )
-    assert calls == ["gex_history"]
-
-
-def test_render_history_tab_only_requests_single_expiry_for_chain_history(
-    monkeypatch,
-    tmp_path: Path,
-) -> None:
-    selectbox_calls: list[str] = []
-
-    monkeypatch.setattr(history.st, "subheader", lambda *args, **kwargs: None)
-    monkeypatch.setattr(history.st, "fragment", lambda **kwargs: lambda func: func)
-    monkeypatch.setattr(history.st, "columns", lambda spec: (nullcontext(), nullcontext()))
-    monkeypatch.setattr(history.st, "toggle", lambda *args, **kwargs: True)
-    monkeypatch.setattr(history.st, "slider", lambda *args, **kwargs: 5.0)
-    monkeypatch.setattr(history.st, "divider", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        history.st,
-        "segmented_control",
-        lambda *args, **kwargs: "Chain GEX History",
-    )
-
-    def _selectbox(label, options, index=0, key=None):
-        selectbox_calls.append(label)
-        return options[index]
-
-    monkeypatch.setattr(history.st, "selectbox", _selectbox)
-    monkeypatch.setattr(
-        history,
-        "_select_single_expiry",
-        lambda symbol, today: "2026-04-18",
-    )
-    monkeypatch.setattr(history, "_render_active_history_view", lambda **kwargs: None)
-
-    history.render_history_tab()
-
-    assert selectbox_calls == ["Symbol"]
-
-
-def test_render_history_tab_skips_single_expiry_for_aggregate_history(
-    monkeypatch,
-    tmp_path: Path,
-) -> None:
-    selected_exp_calls: list[str] = []
-
-    monkeypatch.setattr(history.st, "subheader", lambda *args, **kwargs: None)
-    monkeypatch.setattr(history.st, "fragment", lambda **kwargs: lambda func: func)
-    monkeypatch.setattr(history.st, "columns", lambda spec: (nullcontext(), nullcontext()))
-    monkeypatch.setattr(history.st, "toggle", lambda *args, **kwargs: True)
-    monkeypatch.setattr(history.st, "slider", lambda *args, **kwargs: 5.0)
-    monkeypatch.setattr(history.st, "segmented_control", lambda *args, **kwargs: "GEX History")
-    monkeypatch.setattr(
-        history.st, "selectbox", lambda label, options, index=0, key=None: options[index]
-    )
-    monkeypatch.setattr(
-        history,
-        "_select_single_expiry",
-        lambda symbol, today: selected_exp_calls.append(symbol) or "2026-04-18",
-    )
-    monkeypatch.setattr(history, "_render_active_history_view", lambda **kwargs: None)
-
-    history.render_history_tab()
-
-    assert selected_exp_calls == []
 
 
 def test_gex_view_does_not_touch_history_snapshot_loader(monkeypatch, tmp_path: Path) -> None:

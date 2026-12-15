@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-# Per-day buckets for 0–10 DTE (options behave very differently day-to-day near expiry),
+# Per-day buckets for 0-10 DTE (options behave very differently day-to-day near expiry),
 # then coarser bins further out. 0DTE is its own bucket and compared only against other
 # 0DTE historical samples. 0DTE samples within 3 hours of expiry are excluded to avoid
 # distortion from options with minutes left.
@@ -123,7 +123,7 @@ def compute_zscore_matrix(
     """Compute IV z-scores for each (expiry, strike) using bucket stats.
 
     Args:
-        current_snapshots: Mapping of expiry → latest snapshot DataFrame.
+        current_snapshots: Mapping of expiry -> latest snapshot DataFrame.
         bucket_stats: Output of build_bucket_stats().
         spot: Current underlying price.
         contract_type: "CALL", "PUT", or "OTM".
@@ -146,7 +146,7 @@ def compute_zscore_matrix(
         dte = (expiry - today).days
         if dte < 0:
             continue
-        # Skip 0DTE if we're within 3 hours of expiry — matches history filter.
+        # Skip 0DTE if we're within 3 hours of expiry  -  matches history filter.
         if dte == 0 and chicago_hour >= _ZERO_DTE_CUTOFF_HOUR_CT:
             continue
 

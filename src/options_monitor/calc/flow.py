@@ -1,4 +1,4 @@
-"""Intraday options flow metric: normalized volume delta × signed delta."""
+"""Intraday options flow metric: normalized volume delta x signed delta."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def compute_intraday_flow(
     For each contract (strike x expiry x type), computes:
         dV           = total_volume.diff() per snapshot interval
         z            = (dV - mean_dV_strike) / std_dV_strike
-        signed_delta = delta clipped to ±0.75
+        signed_delta = delta clipped to +/-0.75
         flow         = z * signed_delta
 
     Returns (strikes, timestamps, matrix, prices) where matrix[i][j] is the

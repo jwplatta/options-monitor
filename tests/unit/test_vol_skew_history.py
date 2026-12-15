@@ -154,7 +154,7 @@ def test_chart_has_current_line_historical_band_and_spot() -> None:
     curve = [(-0.1, 25.0), (0.0, 20.0), (0.1, 22.0)]
     fig = build_vol_skew_history_chart(curve, [curve] * 3, 100.0, 10, "SPY", 30)
     assert [trace.name for trace in fig.data][-3:] == [
-        "Historical 10th–90th percentile",
+        "Historical 10th-90th percentile",
         "Historical median",
         "Latest chain",
     ]

@@ -1,4 +1,4 @@
-"""Flow Profile calc: VWEMA trade direction × delta-weighted volume → per-strike aggregated flow."""
+"""Flow Profile calc: VWEMA trade direction x delta-weighted volume -> per-strike flow."""
 
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def compute_flow_profile(
     combined["contract_type"] = combined["contract_type"].str.upper()
     combined = combined.dropna(subset=["bid", "ask", "last", "total_volume", "delta", "strike"])
     combined = combined[combined["total_volume"] > 0]
-    # Drop rows where last is outside the bid/ask — stale print, trade_position is meaningless.
+    # Drop rows where last is outside the bid/ask  -  stale print, trade_position is meaningless.
     last_in_spread = (combined["last"] >= combined["bid"]) & (combined["last"] <= combined["ask"])
     combined = combined[last_in_spread]
 

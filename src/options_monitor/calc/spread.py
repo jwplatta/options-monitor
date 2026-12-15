@@ -19,7 +19,7 @@ def _to_chicago(ts: datetime) -> datetime:
     return ts.astimezone(_CHICAGO).replace(tzinfo=None)
 
 
-# NOTE: unused — planned feature, not yet wired into any tab
+# NOTE: unused  -  planned feature, not yet wired into any tab
 def compute_intraday_spread(
     snapshots: list[tuple[datetime, Path]],
     spot: float,

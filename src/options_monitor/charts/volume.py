@@ -23,13 +23,13 @@ def _day_boundary_ticks(datetimes: pd.Series) -> tuple[list[int], list[str]]:
     return tick_vals, tick_text
 
 
-# NOTE: unused — not wired into any tab
+# NOTE: unused  -  not wired into any tab
 def build_sma_volume_chart(
     candles: pd.DataFrame,
     title: str = "ES Volume",
     freq: str = "day",
 ) -> go.Figure:
-    """Bar chart: ES volume bars, close price, session VWAP with ±1σ bands, weekly VWAP."""
+    """Bar chart: ES volume bars, close price, session VWAP with +/-1 std dev bands, weekly VWAP."""
     intraday = freq in _INTRADAY_FREQS
 
     s_vwap = s_std = pd.Series(dtype=float)
@@ -51,7 +51,7 @@ def build_sma_volume_chart(
 
     fig = go.Figure()
 
-    # ── Volume (left axis) ────────────────────────────────────────────────────
+    # -- Volume (left axis) ----------------------------------------------------
     fig.add_trace(
         go.Bar(
             x=x,
@@ -66,7 +66,7 @@ def build_sma_volume_chart(
         )
     )
 
-    # ── Price / VWAP (right axis) ─────────────────────────────────────────────
+    # -- Price / VWAP (right axis) ---------------------------------------------
     fig.add_trace(
         go.Scatter(
             x=x,
@@ -85,7 +85,7 @@ def build_sma_volume_chart(
             go.Scatter(
                 x=x,
                 y=s_vwap + s_std,
-                name="VWAP ±1σ",
+                name="VWAP +/-1 std dev",
                 line={"color": _BAND_LINE, "width": 1.0, "dash": "dot"},
                 yaxis="y2",
                 showlegend=True,
@@ -97,7 +97,7 @@ def build_sma_volume_chart(
             go.Scatter(
                 x=x,
                 y=s_vwap - s_std,
-                name="VWAP −1σ",
+                name="VWAP -1 std dev",
                 line={"color": _BAND_LINE, "width": 1.0, "dash": "dot"},
                 fill="tonexty",
                 fillcolor=_BAND_FILL,

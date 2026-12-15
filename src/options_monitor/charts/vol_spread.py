@@ -51,7 +51,7 @@ def build_iv_rv_chart(
         go.Scatter(
             x=datetimes,
             y=spread,
-            name="IV − RV Spread",
+            name="IV - RV Spread",
             line={"color": "yellow", "width": 1.5, "dash": "dot"},
         )
     )

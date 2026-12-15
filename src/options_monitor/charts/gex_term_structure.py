@@ -1,4 +1,4 @@
-"""GEX term structure heatmap: strikes × expirations colored by net gamma exposure."""
+"""GEX term structure heatmap: strikes x expirations colored by net gamma exposure."""
 
 from __future__ import annotations
 
