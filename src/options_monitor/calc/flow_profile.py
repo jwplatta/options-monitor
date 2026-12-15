@@ -1,4 +1,4 @@
-"""Flow Profile calc: VWEMA trade direction x delta-weighted volume -> per-strike aggregated flow."""  # noqa: E501
+"""Flow Profile calc: VWEMA trade direction x delta-weighted volume -> per-strike flow."""
 
 from __future__ import annotations
 
