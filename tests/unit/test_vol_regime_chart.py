@@ -38,10 +38,10 @@ def test_quadrant_labels_show_trade_ideas_on_hover() -> None:
 
     assert len(tips) == 4
     assert [tip.split("<br>")[0] for tip in tips] == [
-        "IV is low and calls are relatively rich while puts are relatively cheap.",
+        "IV is high and puts are relatively rich while calls are relatively cheap.",
         "IV is high and calls are relatively rich while puts are relatively cheap.",
         "IV is low and puts are relatively rich while calls are relatively cheap.",
-        "IV is high and puts are relatively rich while calls are relatively cheap.",
+        "IV is low and calls are relatively rich while puts are relatively cheap.",
     ]
     for tip in tips:
         lines = tip.split("<br>")
