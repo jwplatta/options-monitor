@@ -660,7 +660,7 @@ def _render_chains_view(
                 if premarket is None:
                     st.caption(
                         "Pre-market range unavailable: "
-                        "no usable 8:10-8:20 a.m. CT batch or prior close."
+                        "no usable 8:00-8:20 a.m. CT batch or prior close."
                     )
                 else:
                     stamp = premarket[2].astimezone(_CHICAGO).strftime("%Y-%m-%d %H:%M:%S")
