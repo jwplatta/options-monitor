@@ -40,8 +40,7 @@ def load_previous_iv(
         window_start = target - timedelta(minutes=15)
         windows.append((expiry, window_start, target))
     values_rows = ", ".join(
-        f"(DATE '{expiry}', TIMESTAMP '{ws}', TIMESTAMP '{tgt}')"
-        for expiry, ws, tgt in windows
+        f"(DATE '{expiry}', TIMESTAMP '{ws}', TIMESTAMP '{tgt}')" for expiry, ws, tgt in windows
     )
     with reader.query_connection() as conn:
         result = conn.execute(
