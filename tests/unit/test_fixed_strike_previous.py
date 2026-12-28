@@ -35,7 +35,7 @@ def test_previous_day_time_matched_median_and_otm_matching(tmp_path, monkeypatch
     assert day == date(2026, 12, 4)
     assert result.loc[date(2026, 12, 11), 99.0] == 16
     assert result.loc[date(2026, 12, 11), 101.0] == 20
-    assert reader.list_option_sources.call_args.args[2] == date(2026, 12, 6)
+    assert reader.list_option_sources.call_args.args[2] == date(2026, 12, 4)
 
 
 def test_no_previous_source(monkeypatch):

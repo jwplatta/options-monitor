@@ -16,6 +16,7 @@ dependencies = [
     "pytz>=2026.2",
     "tractatus",
     "pyyaml>=6.0",
+    "exchange-calendars>=4.13.4",
 ]
 
 [project.scripts]
@@ -96,7 +97,7 @@ module = "tests.*"
 disallow_untyped_defs = false
 
 [[tool.mypy.overrides]]
-module = ["plotly.*", "scipy.*", "tractatus.*"]
+module = ["exchange_calendars.*", "plotly.*", "scipy.*", "tractatus.*"]
 ignore_missing_imports = true
 
 [tool.uv.sources]
