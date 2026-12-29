@@ -8,8 +8,8 @@ from pathlib import Path
 
 from options_monitor.data.sqlite_cache import connect_cache
 
-# Bump to 2: switched storage from (dte, atm_iv) to (expiry_iso, atm_iv).
-_CALC_VERSION = 2
+# Bump to 3: invalidate any list-format entries written during initial rollout.
+_CALC_VERSION = 3
 
 
 def _stamp(path: Path | str) -> tuple[int, int] | None:
