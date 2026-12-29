@@ -78,6 +78,16 @@ _SCHEMA: tuple[str, ...] = (
     """CREATE TABLE cache_generations (
             namespace_id TEXT NOT NULL, job_id TEXT NOT NULL, root TEXT NOT NULL,
             generation INTEGER NOT NULL, PRIMARY KEY(namespace_id, job_id, root))""",
+    """CREATE TABLE atm_term_curves (
+            symbol TEXT NOT NULL,
+            sample_date TEXT NOT NULL,
+            source_path TEXT NOT NULL,
+            source_size INTEGER NOT NULL,
+            source_mtime_ns INTEGER NOT NULL,
+            calc_version INTEGER NOT NULL,
+            points_json TEXT NOT NULL,
+            PRIMARY KEY (symbol, sample_date)
+        )""",
     """CREATE TABLE vol_regime_days (
             namespace_id TEXT NOT NULL, root TEXT NOT NULL, sample_date TEXT NOT NULL,
             target_dte INTEGER NOT NULL,
