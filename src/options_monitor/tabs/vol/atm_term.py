@@ -19,7 +19,7 @@ from options_monitor.data.options import load_latest_archived_window, load_optio
 from options_monitor.data.symbol_selector import symbol_selector
 
 _CHICAGO = ZoneInfo("America/Chicago")
-_LOOKBACK_OPTIONS = [30, 45, 60, 180, 360]
+_LOOKBACK_OPTIONS = [30, 45, 60, 90, 180, 360]
 
 
 def atm_term_points(
