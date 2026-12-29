@@ -2,50 +2,30 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import numpy as np
 
 
-def historical_band_term(
-    curves: list[list[tuple[int, float]]],
-    grid: np.ndarray,
+def historical_band_by_expiry(
+    expiry_histories: dict[date, list[float]],
     min_curves: int = 3,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Interpolate each daily ATM term curve onto a DTE grid; compute percentile bands.
+) -> dict[date, tuple[float, float, float, int]]:
+    """Compute 10th/50th/90th percentile IV for each expiry across historical samples.
 
     Args:
-        curves: Each element is a list of (dte, atm_iv) pairs for one historical day.
-        grid: 1-D DTE values to interpolate onto, e.g. np.arange(0, 31).
-        min_curves: Minimum number of valid curves needed to emit a percentile.
+        expiry_histories: Maps each expiry date to a list of historical ATM IVs
+            (one per past sample date that had data for that expiry).
+        min_curves: Minimum number of samples required to emit percentiles.
 
     Returns:
-        (lower, median, upper, counts) — arrays of length len(grid).
-        Positions with fewer than min_curves observations are NaN.
+        Maps each expiry to (p10, median, p90, count). Expiries with fewer than
+        min_curves samples are omitted from the result.
     """
-    rows: list[np.ndarray] = []
-    for points in curves:
-        if len(points) < 2:
-            continue
-        x, y = np.array(sorted(points), dtype=float).T
-        if len(np.unique(x)) < 2:
-            continue
-        interpolated = np.interp(grid.astype(float), x, y)
-        interpolated[(grid < x[0]) | (grid > x[-1])] = np.nan
-        rows.append(interpolated)
-
-    lower = np.full(len(grid), np.nan)
-    median = np.full(len(grid), np.nan)
-    upper = np.full(len(grid), np.nan)
-    counts = np.zeros(len(grid), dtype=int)
-
-    if not rows:
-        return lower, median, upper, counts
-
-    matrix = np.vstack(rows)
-    for i in range(len(grid)):
-        values = matrix[:, i]
-        values = values[np.isfinite(values)]
-        counts[i] = len(values)
-        if len(values) >= min_curves:
-            lower[i], median[i], upper[i] = np.percentile(values, [10, 50, 90])
-
-    return lower, median, upper, counts
+    result: dict[date, tuple[float, float, float, int]] = {}
+    for expiry, ivs in expiry_histories.items():
+        finite = [v for v in ivs if np.isfinite(v)]
+        if len(finite) >= min_curves:
+            p10, p50, p90 = np.percentile(finite, [10, 50, 90])
+            result[expiry] = (float(p10), float(p50), float(p90), len(finite))
+    return result

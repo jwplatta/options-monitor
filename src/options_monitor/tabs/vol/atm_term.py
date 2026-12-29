@@ -10,7 +10,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from options_monitor.calc.atm_term_history import historical_band_term
+from options_monitor.calc.atm_term_history import historical_band_by_expiry
 from options_monitor.calc.vol_regime import compute_atm_iv
 from options_monitor.charts.atm_term import build_atm_term_chart
 from options_monitor.data.atm_term_curve_store import AtmTermCurveStore
@@ -20,7 +20,6 @@ from options_monitor.data.symbol_selector import symbol_selector
 
 _CHICAGO = ZoneInfo("America/Chicago")
 _LOOKBACK_OPTIONS = [30, 45, 60, 180, 360]
-_DTE_GRID = np.arange(0, 31)
 
 
 def atm_term_points(
@@ -62,40 +61,40 @@ def atm_term_points(
 
 def _load_historical_curves(
     symbol: str, today: date, lookback: int
-) -> tuple[list[list[tuple[int, float]]], dict[date, list[tuple[int, float]]]]:
-    """Load per-day ATM term curves from the SQLite cache, populating misses from parquet.
+) -> dict[date, dict[str, float]]:
+    """Load per-sample-date ATM IV maps from SQLite cache, populating misses from parquet.
 
     Returns:
-        (all_curves, by_date) where by_date maps sample_date → curve points.
-        Usable for both the band computation and the per-date multiselect.
+        {sample_date: {expiry_iso: atm_iv}} for all available past sample dates.
     """
-    from tractatus.reader import CacheReader
+    from options_monitor.data.atm_term_history import _load_all_expiry_frames
+    from options_monitor.data.reader import get_reader
 
-    from options_monitor.data.atm_term_history import _load_day  # local to avoid circular
-
-    reader = CacheReader()
+    reader = get_reader()
     sources = reader.list_option_sources(
         symbol, today - timedelta(days=lookback), today - timedelta(days=1)
     )
-    all_curves: list[list[tuple[int, float]]] = []
-    by_date: dict[date, list[tuple[int, float]]] = {}
+    by_date: dict[date, dict[str, float]] = {}
 
     with AtmTermCurveStore() as store:
         for source in sources:
-            points = store.get(symbol, source.sample_date)
-            if points is None:
+            cached = store.get(symbol, source.sample_date)
+            if cached is None:
                 try:
-                    frames = _load_day(source.uri, source.revision, source.sample_date)
+                    frames = _load_all_expiry_frames(
+                        source.uri, source.revision, source.sample_date
+                    )
                 except Exception:
                     continue
                 pts_df = atm_term_points(frames, source.sample_date)
-                points = [(int(row["dte"]), float(row["atm_iv"])) for _, row in pts_df.iterrows()]
-                store.put(symbol, source.sample_date, source.uri, points)
-            if len(points) >= 2:
-                all_curves.append(points)
-                by_date[source.sample_date] = points
+                cached = {
+                    row["expiry"].isoformat(): float(row["atm_iv"]) for _, row in pts_df.iterrows()
+                }
+                store.put(symbol, source.sample_date, source.uri, cached)
+            if cached:
+                by_date[source.sample_date] = cached
 
-    return all_curves, by_date
+    return by_date
 
 
 def render_atm_term_tab() -> None:
@@ -136,9 +135,16 @@ def render_atm_term_tab() -> None:
 
     # Load historical curves for band + comparison multiselect
     with st.spinner(f"Loading {symbol} historical term structure..."):
-        hist_curves, hist_by_date = _load_historical_curves(symbol, today, lookback)
+        hist_by_date = _load_historical_curves(symbol, today, lookback)
 
-    lower, median, upper, counts = historical_band_term(hist_curves, _DTE_GRID)
+    # Build per-expiry history for the band
+    expiry_histories: dict[date, list[float]] = {exp: [] for exp in points["expiry"]}
+    for iv_map in hist_by_date.values():
+        for exp in expiry_histories:
+            iv = iv_map.get(exp.isoformat())
+            if iv is not None:
+                expiry_histories[exp].append(iv)
+    band = historical_band_by_expiry(expiry_histories)
 
     available_dates = sorted(hist_by_date.keys(), reverse=True)
     with c3:
@@ -149,20 +155,13 @@ def render_atm_term_tab() -> None:
             key=f"atm_term_compare_dates_{len(snapshots)}",
         )
 
-    comparison_curves = [
-        (str(d), pd.DataFrame(hist_by_date[d], columns=["dte", "atm_iv"]))
-        for d in selected_dates
-        if d in hist_by_date
-    ]
+    comparison_curves = [(str(d), hist_by_date[d]) for d in selected_dates if d in hist_by_date]
 
     fig = build_atm_term_chart(
         current_points=points,
         comparison_curves=comparison_curves,
-        lower=lower if np.isfinite(lower).any() else None,
-        median=median if np.isfinite(median).any() else None,
-        upper=upper if np.isfinite(upper).any() else None,
-        counts=counts,
-        grid=_DTE_GRID,
+        band=band if band else None,
+        today=today,
         symbol=symbol,
     )
     st.plotly_chart(fig, width="stretch")

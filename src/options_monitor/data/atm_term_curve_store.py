@@ -8,7 +8,8 @@ from pathlib import Path
 
 from options_monitor.data.sqlite_cache import connect_cache
 
-_CALC_VERSION = 1
+# Bump to 2: switched storage from (dte, atm_iv) to (expiry_iso, atm_iv).
+_CALC_VERSION = 2
 
 
 def _stamp(path: Path | str) -> tuple[int, int] | None:
@@ -22,7 +23,7 @@ def _stamp(path: Path | str) -> tuple[int, int] | None:
 
 
 class AtmTermCurveStore:
-    """One row per archived symbol/date; rows never age out."""
+    """One row per archived symbol/date storing {expiry_iso: atm_iv} pairs."""
 
     def __init__(self, path: Path | None = None) -> None:
         self._conn = connect_cache(path)
@@ -33,7 +34,8 @@ class AtmTermCurveStore:
     def __exit__(self, *_args: object) -> None:
         self._conn.close()
 
-    def get(self, symbol: str, sample_date: date) -> list[tuple[int, float]] | None:
+    def get(self, symbol: str, sample_date: date) -> dict[str, float] | None:
+        """Return {expiry_iso: atm_iv} or None if missing/stale."""
         row = self._conn.execute(
             """SELECT source_path, source_size, source_mtime_ns, calc_version, points_json
                FROM atm_term_curves WHERE symbol=? AND sample_date=?""",
@@ -41,15 +43,16 @@ class AtmTermCurveStore:
         ).fetchone()
         if row is None or row[3] != _CALC_VERSION or _stamp(row[0]) != (row[1], row[2]):
             return None
-        return [(int(dte), float(iv)) for dte, iv in json.loads(row[4])]
+        return {k: float(v) for k, v in json.loads(row[4]).items()}
 
     def put(
         self,
         symbol: str,
         sample_date: date,
         source_path: Path | str,
-        points: list[tuple[int, float]],
+        points: dict[str, float],
     ) -> None:
+        """Store {expiry_iso: atm_iv} for a sample date."""
         stamp = _stamp(source_path)
         if stamp is None:
             return
