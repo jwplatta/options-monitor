@@ -86,7 +86,7 @@ def _load_historical_curves(
                     )
                 except Exception:
                     continue
-                pts_df = atm_term_points(frames, source.sample_date)
+                pts_df = atm_term_points(frames, source.sample_date, max_dte=None)
                 cached = {
                     row["expiry"].isoformat(): float(row["atm_iv"]) for _, row in pts_df.iterrows()
                 }

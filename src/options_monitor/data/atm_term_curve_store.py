@@ -8,8 +8,8 @@ from pathlib import Path
 
 from options_monitor.data.sqlite_cache import connect_cache
 
-# Bump to 3: invalidate any list-format entries written during initial rollout.
-_CALC_VERSION = 3
+# Bump to 4: historical entries now store all expiries (no 30-DTE cap).
+_CALC_VERSION = 4
 
 
 def _stamp(path: Path | str) -> tuple[int, int] | None:

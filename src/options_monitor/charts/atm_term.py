@@ -137,8 +137,8 @@ def build_atm_term_chart(
         xaxis_title="Expiry (DTE from today)",
         yaxis_title="ATM implied volatility (%)",
         template="plotly_dark",
-        margin={"l": 40, "r": 20, "t": 50, "b": 60},
-        legend={"orientation": "h", "y": 1.12},
+        margin={"l": 40, "r": 20, "t": 50, "b": 100},
+        legend={"orientation": "h", "y": -0.25, "yanchor": "top", "x": 0.5, "xanchor": "center"},
         xaxis={"tickangle": -35},
     )
     return fig
