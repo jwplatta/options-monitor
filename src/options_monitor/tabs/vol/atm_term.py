@@ -59,10 +59,14 @@ def atm_term_points(
     return pd.DataFrame(rows, columns=["expiry", "dte", "atm_iv", "strike", "spot"])
 
 
+@st.cache_data(ttl=600, show_spinner=False)
 def _load_historical_curves(
-    symbol: str, today: date, lookback: int
+    symbol: str, today: date, lookback: int, use_first: bool = False
 ) -> dict[date, dict[str, float]]:
     """Load per-sample-date ATM IV maps from SQLite cache, populating misses from parquet.
+
+    Args:
+        use_first: If True, use the first (open) snapshot per expiry; otherwise last (close).
 
     Returns:
         {sample_date: {expiry_iso: atm_iv}} for all available past sample dates.
@@ -75,14 +79,16 @@ def _load_historical_curves(
         symbol, today - timedelta(days=lookback), today - timedelta(days=1)
     )
     by_date: dict[date, dict[str, float]] = {}
+    # Use a suffix in the symbol key so open/close are cached independently.
+    cache_symbol = f"{symbol}:open" if use_first else symbol
 
     with AtmTermCurveStore() as store:
         for source in sources:
-            cached = store.get(symbol, source.sample_date)
+            cached = store.get(cache_symbol, source.sample_date)
             if cached is None:
                 try:
                     frames = _load_all_expiry_frames(
-                        source.uri, source.revision, source.sample_date
+                        source.uri, source.revision, source.sample_date, use_first=use_first
                     )
                 except Exception:
                     continue
@@ -90,7 +96,7 @@ def _load_historical_curves(
                 cached = {
                     row["expiry"].isoformat(): float(row["atm_iv"]) for _, row in pts_df.iterrows()
                 }
-                store.put(symbol, source.sample_date, source.uri, cached)
+                store.put(cache_symbol, source.sample_date, source.uri, cached)
             if cached:
                 by_date[source.sample_date] = cached
 
@@ -101,7 +107,7 @@ def render_atm_term_tab() -> None:
     """Display latest available snapshot per expiry."""
     symbol = symbol_selector("atm_term")
 
-    c1, c2 = st.columns(2)
+    c1, c2, c3, c4 = st.columns(4)
     with c1:
         exclude_0dte = st.toggle("Exclude 0DTE", value=False, key="atm_term_exclude_0dte")
     with c2:
@@ -113,6 +119,8 @@ def render_atm_term_tab() -> None:
                 key="atm_term_lookback",
             )
         )
+    with c4:
+        use_first = st.toggle("Compare: open sample", value=False, key="atm_term_use_first")
 
     today = datetime.now(_CHICAGO).date()
     snapshots = find_latest_snapshots(symbol, today, 30, include_0dte=not exclude_0dte)
@@ -133,28 +141,40 @@ def render_atm_term_tab() -> None:
         render_atm_history(symbol, frames)
         return
 
-    # Load historical curves for band + comparison multiselect
-    with st.spinner(f"Loading {symbol} historical term structure..."):
-        hist_by_date = _load_historical_curves(symbol, today, lookback)
-
-    # Build per-expiry history for the band
+    # Band: close samples for the selected lookback window.
+    hist_band = _load_historical_curves(symbol, today, lookback, use_first=False)
     expiry_histories: dict[date, list[float]] = {exp: [] for exp in points["expiry"]}
-    for iv_map in hist_by_date.values():
+    for iv_map in hist_band.values():
         for exp in expiry_histories:
             iv = iv_map.get(exp.isoformat())
             if iv is not None:
                 expiry_histories[exp].append(iv)
     band = historical_band_by_expiry(expiry_histories)
 
+    # Comparison lines: last 30 days, open or close per toggle.
+    hist_compare = (
+        _load_historical_curves(symbol, today, 30, use_first=True)
+        if use_first
+        else {d: v for d, v in hist_band.items() if (today - d).days <= 30}
+    )
+    available_dates = sorted(hist_compare.keys(), reverse=True)
+    with c3:
+        selected_dates: list[date] = st.multiselect(
+            "Compare past dates",
+            options=available_dates,
+            format_func=lambda d: str(d),
+            key=f"atm_term_compare_dates_{symbol}_{len(available_dates)}",
+        )
+
     _render_term_chart(
         points=points,
         frames=frames,
-        hist_by_date=hist_by_date,
+        hist_by_date=hist_compare,
         band=band,
         today=today,
         symbol=symbol,
         archive_time=archive_time,
-        n_snapshots=len(snapshots),
+        selected_dates=selected_dates,
     )
     render_atm_history(symbol, frames)
 
@@ -168,17 +188,9 @@ def _render_term_chart(
     today: date,
     symbol: str,
     archive_time: datetime | None,
-    n_snapshots: int,
+    selected_dates: list[date],
 ) -> None:
     """Fragment: re-renders only when the comparison multiselect changes."""
-    available_dates = sorted(hist_by_date.keys(), reverse=True)
-    selected_dates: list[date] = st.multiselect(
-        "Compare past dates",
-        options=available_dates,
-        format_func=lambda d: str(d),
-        key=f"atm_term_compare_dates_{n_snapshots}",
-    )
-
     comparison_curves = [(str(d), hist_by_date[d]) for d in selected_dates if d in hist_by_date]
 
     fig = build_atm_term_chart(
@@ -211,6 +223,7 @@ def _render_term_chart(
         st.caption(f"Archive snapshot: {archive_time.astimezone(_CHICAGO):%Y-%m-%d %H:%M:%S %Z}.")
 
 
+@st.fragment
 def render_atm_history(symbol: str, frames: dict[date, pd.DataFrame]) -> None:
     """Draw the 30-day constant-maturity series and optional fixed-strike IV."""
     from options_monitor.data.atm_term_history import calculate_day, load_history
@@ -243,8 +256,7 @@ def render_atm_history(symbol: str, frames: dict[date, pd.DataFrame]) -> None:
         key="atm_term_fixed_strike",
     )
     today = datetime.now(_CHICAGO).date()
-    with st.spinner("Loading 30 days of option-chain history..."):
-        history = load_history(symbol, today, strike, target)
+    history = load_history(symbol, today, strike, target)
     # For 0DTE use the first indexed sample if today has not yet been archived.
     if target == 0 and not (history["date"] == today).any():
         first = find_first_snapshots(symbol, today, 0, include_0dte=True)

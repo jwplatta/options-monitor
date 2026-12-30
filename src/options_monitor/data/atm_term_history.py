@@ -86,18 +86,25 @@ def calculate_day(
 
 
 @st.cache_data(ttl=3600, max_entries=200, show_spinner=False)
-def _load_all_expiry_frames(uri: str, revision: str, sample_date: date) -> dict[date, pd.DataFrame]:
-    """Load the latest snapshot for every expiry >= sample_date from a full daily parquet."""
+def _load_all_expiry_frames(
+    uri: str, revision: str, sample_date: date, use_first: bool = False
+) -> dict[date, pd.DataFrame]:
+    """Load a snapshot for every expiry >= sample_date from a full daily parquet.
+
+    Args:
+        use_first: If True, pick the earliest snapshot per expiry (open); otherwise latest (close).
+    """
     del revision
+    agg = "min" if use_first else "max"
     reader = CacheReader()
     with reader.query_connection() as conn:
         frame = conn.execute(
-            """
+            f"""
             WITH raw AS MATERIALIZED (
                 SELECT sampled_at, expiration_date, strike, volatility, delta, contract_type,
                        underlying_price FROM read_parquet(?)
             ), times AS (
-                SELECT CAST(expiration_date AS DATE) AS d, max(sampled_at) AS ts
+                SELECT CAST(expiration_date AS DATE) AS d, {agg}(sampled_at) AS ts
                 FROM raw
                 WHERE CAST(expiration_date AS DATE) >= CAST(? AS DATE)
                 GROUP BY 1

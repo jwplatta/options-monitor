@@ -11,14 +11,6 @@ from options_monitor.tabs.settings import render_settings_page
 from options_monitor.tabs.vol import render_vol_tab
 
 _TOP_LEVEL_TABS = ["Vol", "Greeks", "Chains", "Flow", "OI", "Settings"]
-_TAB_SPINNER_MSG: dict[str, str] = {
-    "Vol": "Loading Vol...",
-    "Greeks": "Loading Greeks...",
-    "Chains": "Loading Chains...",
-    "Flow": "Loading Flow...",
-    "OI": "Loading Open Interest...",
-}
-
 
 def _render_active_dashboard_tab(active_tab: str) -> None:
     """Render only the selected top-level dashboard panel."""
@@ -64,8 +56,7 @@ def render_dashboard() -> None:
                 label_visibility="collapsed",
             )
         )
-    with st.spinner(_TAB_SPINNER_MSG.get(active_tab, "Loading...")):
-        _render_active_dashboard_tab(active_tab)
+    _render_active_dashboard_tab(active_tab)
 
 
 if __name__ == "__main__":
