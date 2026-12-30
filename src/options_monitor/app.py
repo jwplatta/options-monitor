@@ -12,6 +12,7 @@ from options_monitor.tabs.vol import render_vol_tab
 
 _TOP_LEVEL_TABS = ["Vol", "Greeks", "Chains", "Flow", "OI", "Settings"]
 
+
 def _render_active_dashboard_tab(active_tab: str) -> None:
     """Render only the selected top-level dashboard panel."""
     if active_tab == "Vol":
