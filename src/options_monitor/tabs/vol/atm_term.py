@@ -101,7 +101,7 @@ def render_atm_term_tab() -> None:
     """Display latest available snapshot per expiry."""
     symbol = symbol_selector("atm_term")
 
-    c1, c2, c3 = st.columns(3)
+    c1, c2 = st.columns(2)
     with c1:
         exclude_0dte = st.toggle("Exclude 0DTE", value=False, key="atm_term_exclude_0dte")
     with c2:
@@ -146,14 +146,38 @@ def render_atm_term_tab() -> None:
                 expiry_histories[exp].append(iv)
     band = historical_band_by_expiry(expiry_histories)
 
+    _render_term_chart(
+        points=points,
+        frames=frames,
+        hist_by_date=hist_by_date,
+        band=band,
+        today=today,
+        symbol=symbol,
+        archive_time=archive_time,
+        n_snapshots=len(snapshots),
+    )
+    render_atm_history(symbol, frames)
+
+
+@st.fragment
+def _render_term_chart(
+    points: pd.DataFrame,
+    frames: dict[date, pd.DataFrame],
+    hist_by_date: dict[date, dict[str, float]],
+    band: dict[date, tuple[float, float, float, int]],
+    today: date,
+    symbol: str,
+    archive_time: datetime | None,
+    n_snapshots: int,
+) -> None:
+    """Fragment: re-renders only when the comparison multiselect changes."""
     available_dates = sorted(hist_by_date.keys(), reverse=True)
-    with c3:
-        selected_dates: list[date] = st.multiselect(
-            "Compare past dates",
-            options=available_dates,
-            format_func=lambda d: str(d),
-            key=f"atm_term_compare_dates_{len(snapshots)}",
-        )
+    selected_dates: list[date] = st.multiselect(
+        "Compare past dates",
+        options=available_dates,
+        format_func=lambda d: str(d),
+        key=f"atm_term_compare_dates_{n_snapshots}",
+    )
 
     comparison_curves = [(str(d), hist_by_date[d]) for d in selected_dates if d in hist_by_date]
 
@@ -185,7 +209,6 @@ def render_atm_term_tab() -> None:
         if archive_time.tzinfo is None:
             archive_time = archive_time.replace(tzinfo=UTC)
         st.caption(f"Archive snapshot: {archive_time.astimezone(_CHICAGO):%Y-%m-%d %H:%M:%S %Z}.")
-    render_atm_history(symbol, frames)
 
 
 def render_atm_history(symbol: str, frames: dict[date, pd.DataFrame]) -> None:
