@@ -13,12 +13,16 @@ from options_monitor.tabs.vol.vol_regime import render_vol_regime_tab
 def render_vol_tab() -> None:
     st.subheader("Volatility")
 
-    tab_fsv, tab_skew, tab_regime, tab_term = st.tabs(
-        ["Fixed Strike Vol", "Volatility Skew", "Vol Regime", "ATM IV Term"],
-        default="Vol Regime",
+    tab_term, tab_fsv, tab_skew, tab_regime = st.tabs(
+        ["ATM IV Term", "Fixed Strike Vol", "Volatility Skew", "Vol Regime"],
+        default="ATM IV Term",
         on_change="rerun",
         key="vol_subtab",
     )
+
+    with tab_term:
+        if tab_term.open:
+            _safe_render(render_atm_term_tab)
 
     with tab_fsv:
         if tab_fsv.open:
@@ -31,10 +35,6 @@ def render_vol_tab() -> None:
     with tab_regime:
         if tab_regime.open:
             _safe_render(render_vol_regime_tab)
-
-    with tab_term:
-        if tab_term.open:
-            _safe_render(render_atm_term_tab)
 
 
 def _safe_render(render_fn: object, *args: object) -> None:
